@@ -305,7 +305,8 @@ class Certificates(unittest.TestCase):
                                  install.save_installed([])))
         installed = []
         services.install = lambda session, path, status: installed.append(bundle.peek(path).id)
-        services.installed_apps = lambda session: [{"CFBundleIdentifier": "com.a", "CFBundleName": "A"}]
+        services.installed_apps = lambda session: [{"CFBundleIdentifier": "com.a", "CFBundleName": "A",
+                                                    "SignerIdentity": "Apple iPhone OS Application Signing"}]
         store = app_mod.App()
         store.device = lambda wait=True: None
         ent = enterprise.save(self.p12, "secret", profile(self.cert), UDID)
@@ -323,6 +324,26 @@ class Certificates(unittest.TestCase):
         # Beside it: BariStore's identifier.
         store.sign_and_install(j, app_ipa("com.a", "A"), install.Options(), install.Reuse(), entry)
         self.assertEqual(installed, ["com.a.ENTTEAM123"])
+
+    def test_another_signer_on_the_device_is_not_an_app_store_copy(self):
+        real = services.install, services.installed_apps
+        self.addCleanup(lambda: (setattr(services, "install", real[0]), setattr(services, "installed_apps", real[1]),
+                                 install.save_installed([])))
+        installed = []
+        services.install = lambda session, path, status: installed.append(bundle.peek(path).id)
+        services.installed_apps = lambda session: [{"CFBundleIdentifier": "com.a", "CFBundleName": "A",
+                                                    "SignerIdentity": "Apple Development: Test (TEAM1234567)"}]
+        store = app_mod.App()
+        store.device = lambda wait=True: None
+        ent = enterprise.save(self.p12, "secret", profile(self.cert), UDID)
+        j = app_mod.Job(None, None, None, UDID, "device", ent)
+        j.team = type("Team", (), {"id": ent.team, "name": ent.team_name})()
+        entry = install.Installed(original_id="com.a", name="A", version="1.0", ipa_path="x")
+
+        store.sign_and_install(j, app_ipa("com.a", "A"), install.Options(keep_id=True), install.Reuse(), entry)
+
+        self.assertEqual(installed, ["com.a"])
+        self.assertEqual([e.bundle_id for e in install.installed()], ["com.a"])
 
     def test_extension_profiles(self):
         ent = enterprise.save(self.p12, "secret", profile(self.cert), UDID)

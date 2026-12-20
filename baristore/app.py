@@ -1625,10 +1625,10 @@ class App:
 
     def not_beside_its_copy(self, job, ipa):
         """Keep the original identifier (issue 57) puts an app where its own
-        copy from the App Store (or another's) is: iOS refuses one signed by
-        another team in its place. Said before anything is signed, with
-        Install beside it (the identifier BariStore gives it). On mobile data
-        the device's last list is looked at."""
+        App Store-signed copy is: iOS refuses another team in its place. Its
+        SignerIdentity distinguishes it from apps signed by other tools. Said
+        before anything is signed, with Install beside it (the identifier
+        BariStore gives it). On mobile data the device's last list is looked at."""
         info = bundle.peek(ipa)
         try:
             if not job.cellular:
@@ -1636,7 +1636,8 @@ class App:
         except Exception as e:
             log("install: the device's apps could not be read (%s): its last list is looked at" % e)
         with self.lock:
-            there = any(d.get("bundle_id") == info.id for d in self.i["device_apps"] or [])
+            there = any(d.get("bundle_id") == info.id and d.get("signer") == services.APP_STORE_SIGNER_IDENTITY
+                        for d in self.i["device_apps"] or [])
         if there and not any(e.bundle_id == info.id for e in install.installed()):
             self.offer_beside(info.name)
 
