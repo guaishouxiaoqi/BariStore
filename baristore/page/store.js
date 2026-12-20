@@ -738,7 +738,7 @@ OPEN.local = (p) => {
 VIEWS.local = (p) => {
   const ipa = p.ipa, app = { name: ipa.name, icon_url: ipa.icon_url, bundle_id: ipa.bundle_id };
   const info = p.info;
-  return installBar(app, p, ipa.version) + installHead({ ...ipa, ...app }, p, { title: ipa.name, sub: ipa.bundle_id, version: ipa.version, lc: "installLocalToLc()" })
+  return installBar(app, p, ipa.version) + installHead({ ...ipa, ...app }, p, { title: ipa.name, sub: installBundleId(p), version: ipa.version, lc: "installLocalToLc()" })
     + `<div class="facts">${versionFact(ipa.version || "—")}${factBox(t("Size"), Math.round(ipa.size / 1e6) + " MB")}
       ${factBox(t("Extensions"), info?.extensions ? String(info.extensions) : t("None"))}</div>`
     + advanced(ipa, p);
