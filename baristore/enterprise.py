@@ -237,6 +237,15 @@ def forget(serial=""):
     state.remove_tree(os.path.join(state.path(DIR), serial) if serial else state.path(DIR))
 
 
+def _valid_bundle_id(value):
+    if not isinstance(value, str):
+        return False
+    parts = value.split(".")
+    return len(value) <= 155 and len(parts) > 1 and all(
+        part and all(c in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-" for c in part)
+        for part in parts)
+
+
 def prepare_and_sign(ent, ipa_path, opts, previous, status, progress):
     """install.prepare_and_sign for the enterprise certificate: the same
     reading and signing, every bundle with the one profile and its
@@ -251,13 +260,23 @@ def prepare_and_sign(ent, ipa_path, opts, previous, status, progress):
     (`opts.keep_id`, issue 57) a new app takes its own identifier, where the
     profile allows it."""
     from . import install
+    if opts.bundle_id:
+        if not _valid_bundle_id(opts.bundle_id):
+            raise install.InstallError("Enter a valid Bundle ID, such as com.example.app.")
+        profile_id = ent.app_id or ""
+        allowed = opts.bundle_id == profile_id if ent.one_app() else \
+            profile_id.endswith("*") and opts.bundle_id.startswith(profile_id[:-1])
+        if not allowed:
+            raise install.InstallError("The selected certificate profile must allow this Bundle ID.")
     ipa, main = install.read_ipa(ipa_path, opts, ent.team, status, progress)
     apps = sorted((b for b in ipa.bundles() if b.kind != bundle.FRAMEWORK), key=lambda b: b.depth())
     prefix = "" if ent.one_app() else ent.app_id[:-1]
     kept = previous and (previous[1].get(main.dir) or previous[0])
     if opts.use_cert_id and not ent.one_app():
         raise install.InstallError("Choose a certificate with an exact App ID.")
-    if opts.use_cert_id:
+    if opts.bundle_id:
+        main_new = opts.bundle_id
+    elif opts.use_cert_id:
         main_new = ent.app_id
     elif kept and kept.startswith(prefix):
         main_new = kept

@@ -310,13 +310,7 @@
  "Write what happened first.": "Önce ne olduğunu yazın.",
  "Write your request first.": "Önce isteğinizi yazın.",
  "Use certificate's Bundle ID": "Sertifikanın Bundle ID'sini kullan",
- "Uses the exact App ID in the selected certificate profile. The app may replace another app with the same Bundle ID.": "Seçilen sertifika profilindeki tam App ID'yi kullanır. Uygulama, aynı Bundle ID'ye sahip başka bir uygulamanın yerini alabilir.",
- "App name": "Uygulama adı",
- "Leave blank to keep the app's name": "Uygulamanın adını korumak için boş bırakın",
- "Changes the name shown on the device.": "Aygıtta gösterilen adı değiştirir.",
  "Workspace note": "Çalışma alanı notu",
- "Optional note": "İsteğe bağlı not",
- "Saved only in BariStore; it is not added to the app.": "Yalnızca BariStore'da saklanır; uygulamaya eklenmez.",
  "Custom app name": "Özel uygulama adı",
  "Choose a certificate with an exact App ID.": "Tam App ID'ye sahip bir sertifika seçin.",
  "{0} app": {
@@ -1030,5 +1024,10 @@
  "The app stays in LiveContainer.": "Uygulama LiveContainer’da kalır.",
  "No apps detected.": "Uygulama bulunamadı.",
  "Add shared apps with +. Saved links open in LiveContainer and are not checked for updates.": "Paylaşılan uygulamaları + ile ekleyin. Kayıtlı bağlantılar için güncelleme aranmaz.",
- "Paste a launch URL copied from LiveContainer.": "LiveContainer’dan kopyaladığınız başlatma URL’sini yapıştırın."
+ "Paste a launch URL copied from LiveContainer.": "LiveContainer’dan kopyaladığınız başlatma URL’sini yapıştırın.",
+ "Edit app name": "Uygulama adını düzenle",
+ "Edit Bundle ID": "Bundle ID’yi düzenle",
+ "Only certificate signing uses this value; Apple ID signing ignores it.": "Bu değeri yalnızca sertifikayla imzalama kullanır; Apple ID ile imzalama yok sayar.",
+ "The selected certificate profile must allow this Bundle ID.": "Seçilen sertifika profili bu Bundle ID’ye izin vermelidir.",
+ "Enter a valid Bundle ID, such as com.example.app.": "com.example.app gibi geçerli bir Bundle ID girin."
 }

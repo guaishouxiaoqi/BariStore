@@ -310,13 +310,7 @@
  "Write what happened first.": "اكتب ما حدث أولًا.",
  "Write your request first.": "اكتب طلبك أولًا.",
  "Use certificate's Bundle ID": "استخدام Bundle ID الخاص بالشهادة",
- "Uses the exact App ID in the selected certificate profile. The app may replace another app with the same Bundle ID.": "يستخدم App ID الدقيق في ملف تعريف الشهادة المحدد. قد يحل التطبيق محل تطبيق آخر لديه Bundle ID نفسه.",
- "App name": "اسم التطبيق",
- "Leave blank to keep the app's name": "اتركه فارغًا للاحتفاظ باسم التطبيق",
- "Changes the name shown on the device.": "يغيّر الاسم المعروض على الجهاز.",
  "Workspace note": "ملاحظة مساحة العمل",
- "Optional note": "ملاحظة اختيارية",
- "Saved only in BariStore; it is not added to the app.": "يُحفظ في BariStore فقط؛ ولا يُضاف إلى التطبيق.",
  "Custom app name": "اسم تطبيق مخصص",
  "Choose a certificate with an exact App ID.": "اختر شهادة لها App ID دقيق.",
  "{0} app": {
@@ -1074,5 +1068,10 @@
  "The app stays in LiveContainer.": "سيبقى التطبيق في LiveContainer.",
  "No apps detected.": "لم يُعثر على تطبيقات.",
  "Add shared apps with +. Saved links open in LiveContainer and are not checked for updates.": "أضف التطبيقات المشتركة عبر +. تفتح الروابط في LiveContainer ولا يتم التحقق من تحديثاتها.",
- "Paste a launch URL copied from LiveContainer.": "ألصق رابط التشغيل المنسوخ من LiveContainer."
+ "Paste a launch URL copied from LiveContainer.": "ألصق رابط التشغيل المنسوخ من LiveContainer.",
+ "Edit app name": "تعديل اسم التطبيق",
+ "Edit Bundle ID": "تعديل Bundle ID",
+ "Only certificate signing uses this value; Apple ID signing ignores it.": "تُستخدم هذه القيمة لتوقيع الشهادة فقط؛ أما التوقيع باستخدام Apple ID فيتجاهلها.",
+ "The selected certificate profile must allow this Bundle ID.": "يجب أن يسمح ملف تعريف الشهادة المحدد باستخدام Bundle ID هذا.",
+ "Enter a valid Bundle ID, such as com.example.app.": "أدخل Bundle ID صالحًا، مثل com.example.app."
 }

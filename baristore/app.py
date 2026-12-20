@@ -1505,7 +1505,8 @@ class App:
                       ipa_path=ipa_path, icon_url=entry["icon"], store_key=entry["key"], origin=v["source_url"],
                       channel=v["channel"], version_date=v.get("date", ""))
         opts = install.Options(opts.remove_extensions, opts.increased_memory, opts.icon, v.get("copy") or "",
-                               opts.main_profile, opts.keep_id, opts.use_cert_id, opts.app_name, opts.workspace_note)
+                               opts.main_profile, opts.keep_id, opts.use_cert_id, opts.app_name, opts.workspace_note,
+                               opts.bundle_id)
         if not (opts.use_cert_id and job.enterprise is not None):
             reuse = replacing(e, reuse)
         done = self.sign_and_install(job, ipa_path, opts, reuse, e)
@@ -1591,8 +1592,9 @@ class App:
         picks another way (`main_profile_refused`), and the next try keeps
         the App ID and the identifiers the refused one had. `later`: signed
         only, its Ready for install_ready (on mobile data, S27)."""
-        if opts.use_cert_id and job.enterprise is None:
-            raise TaskError("Choose a certificate with an exact App ID.")
+        if job.enterprise is None:
+            opts = install.Options(opts.remove_extensions, opts.increased_memory, opts.icon, opts.copy,
+                                   opts.main_profile, opts.keep_id, False, opts.app_name, opts.workspace_note)
         new = not entry.bundle_id
         if new and job.enterprise is not None and opts.keep_id:
             self.not_beside_its_copy(job, ipa)
@@ -1670,11 +1672,11 @@ class App:
                         "iOS refused %s with its extensions on the main profile." % entry.name, options)
         if pick == each:
             return install.Options(opts.remove_extensions, opts.increased_memory, opts.icon, opts.copy, False,
-                                   opts.keep_id, opts.use_cert_id, opts.app_name, opts.workspace_note)
+                                   opts.keep_id, opts.use_cert_id, opts.app_name, opts.workspace_note, opts.bundle_id)
         if pick == without:
             return install.Options(True, opts.increased_memory, opts.icon, opts.copy, keep_id=opts.keep_id,
                                    use_cert_id=opts.use_cert_id, app_name=opts.app_name,
-                                   workspace_note=opts.workspace_note)
+                                   workspace_note=opts.workspace_note, bundle_id=opts.bundle_id)
         return None
 
     def _prepare(self, job, ipa, opts, reuse, entry, new):

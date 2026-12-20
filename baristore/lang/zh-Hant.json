@@ -310,13 +310,7 @@
  "Write what happened first.": "請先寫下發生了什麼。",
  "Write your request first.": "請先寫下你的需求。",
  "Use certificate's Bundle ID": "使用憑證的 Bundle ID",
- "Uses the exact App ID in the selected certificate profile. The app may replace another app with the same Bundle ID.": "使用所選憑證描述檔中的精確 App ID。App 可能會取代具有相同 Bundle ID 的其他 App。",
- "App name": "App 名稱",
- "Leave blank to keep the app's name": "留空以保留 App 名稱",
- "Changes the name shown on the device.": "更改裝置上顯示的名稱。",
  "Workspace note": "工作區備註",
- "Optional note": "選填備註",
- "Saved only in BariStore; it is not added to the app.": "僅儲存在 BariStore 中，不會新增至 App。",
  "Custom app name": "自訂 App 名稱",
  "Choose a certificate with an exact App ID.": "請選擇包含精確 App ID 的憑證。",
  "{0} app": "{0} 個 App",
@@ -967,5 +961,10 @@
  "The app stays in LiveContainer.": "App 會保留在 LiveContainer 中。",
  "No apps detected.": "未偵測到 App。",
  "Add shared apps with +. Saved links open in LiveContainer and are not checked for updates.": "使用 + 加入共享 App。連結會在 LiveContainer 中開啟，不檢查更新。",
- "Paste a launch URL copied from LiveContainer.": "請貼上從 LiveContainer 複製的啟動 URL。"
+ "Paste a launch URL copied from LiveContainer.": "請貼上從 LiveContainer 複製的啟動 URL。",
+ "Edit app name": "編輯 App 名稱",
+ "Edit Bundle ID": "編輯 Bundle ID",
+ "Only certificate signing uses this value; Apple ID signing ignores it.": "此值僅用於憑證簽署；Apple ID 簽署會忽略它。",
+ "The selected certificate profile must allow this Bundle ID.": "所選憑證描述檔必須允許使用此 Bundle ID。",
+ "Enter a valid Bundle ID, such as com.example.app.": "請輸入有效的 Bundle ID，例如 com.example.app。"
 }

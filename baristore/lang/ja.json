@@ -310,13 +310,7 @@
  "Write what happened first.": "先に起きたことを書いてください。",
  "Write your request first.": "先にリクエストを書いてください。",
  "Use certificate's Bundle ID": "証明書のBundle IDを使用",
- "Uses the exact App ID in the selected certificate profile. The app may replace another app with the same Bundle ID.": "選択した証明書プロファイルの正確なApp IDを使います。同じBundle IDの別のAppが置き換わる場合があります。",
- "App name": "App名",
- "Leave blank to keep the app's name": "空欄にすると元のApp名を保持します",
- "Changes the name shown on the device.": "デバイスに表示される名前を変更します。",
  "Workspace note": "ワークスペースのメモ",
- "Optional note": "任意のメモ",
- "Saved only in BariStore; it is not added to the app.": "BariStore内にのみ保存され、Appには追加されません。",
  "Custom app name": "カスタムApp名",
  "Choose a certificate with an exact App ID.": "正確なApp IDを持つ証明書を選択してください。",
  "{0} app": "{0}個のApp",
@@ -967,5 +961,10 @@
  "The app stays in LiveContainer.": "アプリは LiveContainer に残ります。",
  "No apps detected.": "アプリが見つかりません。",
  "Add shared apps with +. Saved links open in LiveContainer and are not checked for updates.": "共有アプリは ＋ で追加できます。リンクは LiveContainer で開き、アップデートは確認されません。",
- "Paste a launch URL copied from LiveContainer.": "LiveContainer からコピーした起動 URL を貼り付けてください。"
+ "Paste a launch URL copied from LiveContainer.": "LiveContainer からコピーした起動 URL を貼り付けてください。",
+ "Edit app name": "App名を編集",
+ "Edit Bundle ID": "Bundle IDを編集",
+ "Only certificate signing uses this value; Apple ID signing ignores it.": "この値を使うのは証明書での署名のみです。Apple IDでの署名では無視されます。",
+ "The selected certificate profile must allow this Bundle ID.": "選択した証明書プロファイルで、このBundle IDが許可されている必要があります。",
+ "Enter a valid Bundle ID, such as com.example.app.": "com.example.appのような有効なBundle IDを入力してください。"
 }

@@ -61,11 +61,15 @@ class Web(unittest.TestCase):
 
     def test_device_install_options_are_parsed_without_changing_livecontainer_routes(self):
         options = web._options({"app_name": "Renamed", "workspace_note": "QA build", "use_cert_id": True,
-                                "keep_id": True})
-        self.assertEqual((options.app_name, options.workspace_note, options.use_cert_id, options.keep_id),
-                         ("Renamed", "QA build", True, False))
+                                "keep_id": True, "bundle_id": "com.example.custom"})
+        self.assertEqual((options.app_name, options.workspace_note, options.bundle_id, options.use_cert_id,
+                          options.keep_id),
+                         ("Renamed", "QA build", "com.example.custom", False, False))
         from baristore import install
         self.assertFalse(install.Options.of({"use_cert_id": True, "keep_id": True}).keep_id)
+        record = install.Installed(bundle_id="com.example.custom", options=options)
+        self.assertEqual(install.Options.of(record.json()["options"]).bundle_id, "com.example.custom")
+        self.assertEqual(record.signing_options().bundle_id, "com.example.custom")
 
     def test_livecontainer_routes_ignore_device_signing_options(self):
         calls = []
@@ -84,20 +88,22 @@ class Web(unittest.TestCase):
         fake = FakeApp()
         for request, expected in (
                 ({"action": "lc_install", "key": "app.key", "version": 2, "offer": "offer", "name": "App",
-                  "app_name": "Renamed", "workspace_note": "internal", "use_cert_id": True},
+                  "app_name": "Renamed", "workspace_note": "internal", "use_cert_id": True,
+                  "bundle_id": "com.example.custom"},
                  ("lc_install", ("app.key", 2, "offer"))),
                 ({"action": "lc_install_local", "path": "/tmp/app.ipa", "name": "App", "app_name": "Renamed",
-                  "workspace_note": "internal", "use_cert_id": True},
+                  "workspace_note": "internal", "use_cert_id": True, "bundle_id": "com.example.custom"},
                  ("lc_install_local", ("/tmp/app.ipa",)))):
             self.assertEqual(web.action(fake, request, self.web), {"ok": True, "message": "started"})
             self.assertEqual(calls.pop(), expected)
 
     def test_signing_option_labels_are_translated_in_every_language(self):
-        keys = ("Use certificate's Bundle ID", "Uses the exact App ID in the selected certificate profile. The app may replace another app with the same Bundle ID.",
-                "The original ID may be needed for notifications. The App Store copy cannot coexist.", "App name",
-                "Leave blank to keep the app's name", "Changes the name shown on the device.", "Workspace note",
-                "Optional note", "Saved only in BariStore; it is not added to the app.", "Custom app name",
-                "Choose a certificate with an exact App ID.")
+        keys = ("Use certificate's Bundle ID", "The original ID may be needed for notifications. The App Store copy cannot coexist.",
+                "Workspace note", "Custom app name",
+                "Choose a certificate with an exact App ID.", "Edit app name", "Edit Bundle ID",
+                "Only certificate signing uses this value; Apple ID signing ignores it.",
+                "The selected certificate profile must allow this Bundle ID.",
+                "Enter a valid Bundle ID, such as com.example.app.")
         for code in ("ar", "es", "fr", "ja", "pt", "ru", "tr", "zh", "zh-Hant"):
             with open(os.path.join(os.path.dirname(__file__), "..", "baristore", "lang", code + ".json"),
                       encoding="utf-8") as f:

@@ -310,13 +310,7 @@
  "Write what happened first.": "Primero escribe qué pasó.",
  "Write your request first.": "Primero escribe tu petición.",
  "Use certificate's Bundle ID": "Usar el Bundle ID del certificado",
- "Uses the exact App ID in the selected certificate profile. The app may replace another app with the same Bundle ID.": "Usa el App ID exacto del perfil de certificado seleccionado. La app puede reemplazar otra app con el mismo Bundle ID.",
- "App name": "Nombre de la app",
- "Leave blank to keep the app's name": "Déjalo en blanco para conservar el nombre de la app",
- "Changes the name shown on the device.": "Cambia el nombre que se muestra en el dispositivo.",
  "Workspace note": "Nota del espacio de trabajo",
- "Optional note": "Nota opcional",
- "Saved only in BariStore; it is not added to the app.": "Solo se guarda en BariStore; no se añade a la app.",
  "Custom app name": "Nombre personalizado de la app",
  "Choose a certificate with an exact App ID.": "Elige un certificado con un App ID exacto.",
  "{0} app": {
@@ -1030,5 +1024,10 @@
  "The app stays in LiveContainer.": "La app seguirá en LiveContainer.",
  "No apps detected.": "No se detectaron apps.",
  "Add shared apps with +. Saved links open in LiveContainer and are not checked for updates.": "Añade apps compartidas con +. Los enlaces se abren en LiveContainer y no se comprueban sus actualizaciones.",
- "Paste a launch URL copied from LiveContainer.": "Pega una URL de inicio copiada de LiveContainer."
+ "Paste a launch URL copied from LiveContainer.": "Pega una URL de inicio copiada de LiveContainer.",
+ "Edit app name": "Editar nombre de la app",
+ "Edit Bundle ID": "Editar Bundle ID",
+ "Only certificate signing uses this value; Apple ID signing ignores it.": "Solo la firma con certificado usa este valor; la firma con Apple ID lo ignora.",
+ "The selected certificate profile must allow this Bundle ID.": "El perfil de certificado seleccionado debe permitir este Bundle ID.",
+ "Enter a valid Bundle ID, such as com.example.app.": "Ingresa un Bundle ID válido, como com.example.app."
 }

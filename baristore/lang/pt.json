@@ -310,13 +310,7 @@
  "Write what happened first.": "Escreva primeiro o que aconteceu.",
  "Write your request first.": "Escreva primeiro seu pedido.",
  "Use certificate's Bundle ID": "Usar o Bundle ID do certificado",
- "Uses the exact App ID in the selected certificate profile. The app may replace another app with the same Bundle ID.": "Usa o App ID exato do perfil de certificado selecionado. O app pode substituir outro app com o mesmo Bundle ID.",
- "App name": "Nome do app",
- "Leave blank to keep the app's name": "Deixe em branco para manter o nome do app",
- "Changes the name shown on the device.": "Altera o nome exibido no dispositivo.",
  "Workspace note": "Nota do espaço de trabalho",
- "Optional note": "Nota opcional",
- "Saved only in BariStore; it is not added to the app.": "Salva apenas no BariStore; não é adicionada ao app.",
  "Custom app name": "Nome personalizado do app",
  "Choose a certificate with an exact App ID.": "Escolha um certificado com um App ID exato.",
  "{0} app": {
@@ -1030,5 +1024,10 @@
  "The app stays in LiveContainer.": "O app continuará no LiveContainer.",
  "No apps detected.": "Nenhum app detectado.",
  "Add shared apps with +. Saved links open in LiveContainer and are not checked for updates.": "Adicione apps compartilhados com +. Os links abrem no LiveContainer sem verificar atualizações.",
- "Paste a launch URL copied from LiveContainer.": "Cole um URL de abertura copiado do LiveContainer."
+ "Paste a launch URL copied from LiveContainer.": "Cole um URL de abertura copiado do LiveContainer.",
+ "Edit app name": "Editar nome do app",
+ "Edit Bundle ID": "Editar Bundle ID",
+ "Only certificate signing uses this value; Apple ID signing ignores it.": "Este valor é usado apenas na assinatura com certificado; a assinatura com Apple ID o ignora.",
+ "The selected certificate profile must allow this Bundle ID.": "O perfil de certificado selecionado precisa permitir este Bundle ID.",
+ "Enter a valid Bundle ID, such as com.example.app.": "Digite um Bundle ID válido, como com.example.app."
 }

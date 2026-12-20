@@ -285,10 +285,25 @@ class Certificates(unittest.TestCase):
         prepared = enterprise.prepare_and_sign(exact, src, install.Options(use_cert_id=True), None,
                                                lambda s: None, lambda s, p: None)
         self.assertEqual(prepared.main_id, "com.example.fixed")
+        custom = enterprise.prepare_and_sign(exact, src, install.Options(bundle_id="com.example.fixed"), None,
+                                             lambda s: None, lambda s, p: None)
+        self.assertEqual(custom.main_id, "com.example.fixed")
+        with self.assertRaisesRegex(install.InstallError, "valid Bundle ID"):
+            enterprise.prepare_and_sign(exact, src, install.Options(bundle_id="com..invalid"), None,
+                                         lambda s: None, lambda s, p: None)
+        with self.assertRaisesRegex(install.InstallError, "must allow this Bundle ID"):
+            enterprise.prepare_and_sign(exact, src, install.Options(bundle_id="com.example.other"), None,
+                                         lambda s: None, lambda s, p: None)
 
         enterprise.forget()
         wildcard = enterprise.save(self.p12, "secret", profile(self.cert, Entitlements={
             "application-identifier": "ENTTEAM123.com.example.*"}), UDID)
+        custom = enterprise.prepare_and_sign(wildcard, src, install.Options(bundle_id="com.example.custom"), None,
+                                             lambda s: None, lambda s, p: None)
+        self.assertEqual(custom.main_id, "com.example.custom")
+        with self.assertRaisesRegex(install.InstallError, "must allow this Bundle ID"):
+            enterprise.prepare_and_sign(wildcard, src, install.Options(bundle_id="org.example.custom"), None,
+                                         lambda s: None, lambda s, p: None)
         with self.assertRaisesRegex(install.InstallError, "exact App ID"):
             enterprise.prepare_and_sign(wildcard, src, install.Options(use_cert_id=True), None,
                                         lambda s: None, lambda s, p: None)
@@ -296,8 +311,12 @@ class Certificates(unittest.TestCase):
         store = app_mod.App()
         apple = app_mod.Job(None, None, None, UDID, "device")
         entry = install.Installed(original_id="com.a", name="A", version="1", ipa_path=src)
-        with self.assertRaisesRegex(app_mod.TaskError, "exact App ID"):
-            store.sign_and_install(apple, src, install.Options(use_cert_id=True), install.Reuse(), entry)
+        prepared_options = []
+        store._prepare = lambda job, ipa, opts, reuse, entry, new: prepared_options.append(opts) or "ready"
+        store._put = lambda job, ready: "installed"
+        for opts in (install.Options(use_cert_id=True), install.Options(bundle_id="com.example.custom")):
+            self.assertEqual(store.sign_and_install(apple, src, opts, install.Reuse(), entry), "installed")
+        self.assertEqual([(o.bundle_id, o.use_cert_id) for o in prepared_options], [("", False), ("", False)])
 
     def test_its_app_store_copy_on_the_device(self):
         real = services.install, services.installed_apps

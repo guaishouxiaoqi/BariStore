@@ -194,6 +194,13 @@ function openMenu(row, detail = false) {
   menu = { id: row.dataset.id, detail, rect: { left: r.left, top: r.top, width: r.width, height: r.height } };
   renderOverlay();
 }
+function openActionMenu(anchor, items, onSelect) {
+  haptic();
+  const r = anchor.getBoundingClientRect();
+  menu = { id: "actions-" + Date.now(), items, onSelect,
+    rect: { left: r.left, top: r.top, width: r.width, height: r.height } };
+  renderOverlay();
+}
 function closeMenu() { menu = null; renderOverlay(); }
 function menuItems(i) {
   const lc = isLcKind(i.kind);
@@ -204,6 +211,14 @@ function menuItems(i) {
 }
 /** The row lifted where it was, its menu under it (above it near the bottom of the screen). */
 function menuHtml(m) {
+  if (m.items) {
+    const r = m.rect, width = Math.max(180, Math.min(280, innerWidth - 24)), height = m.items.length * 54;
+    let top = r.top + r.height + 8;
+    if (top + height > innerHeight - 24) top = Math.max(16, r.top - height - 8);
+    const left = Math.min(Math.max(12, document.documentElement.dir === "rtl" ? r.left + r.width - width : r.left + 8), innerWidth - width - 12);
+    return `<div class="menu action-menu" style="left:${left}px;top:${top}px;width:${width}px">${m.items.map((x) =>
+      `<button onclick="menuDo('${esc(x.id)}')">${esc(x.label)}${ic(x.icon || "info")}</button>`).join("")}</div>`;
+  }
   const i = installedOf(m.id);
   if (!i) return "";
   const items = menuItems(i).filter((x) => !m.detail || x[0] !== "details"), r = m.rect;
@@ -218,6 +233,8 @@ function menuHtml(m) {
       : `<button class="${x[0] === "delete" ? "bad" : ""}" onclick="menuDo('${x[0]}')">${esc(x[1])}${ic(x[2])}</button>`).join("")}</div>`;
 }
 function menuDo(what) {
+  const onSelect = menu?.onSelect;
+  if (onSelect) { closeMenu(); onSelect(what); return; }
   const i = installedOf(menu?.id);
   closeMenu();
   if (!i) return;
