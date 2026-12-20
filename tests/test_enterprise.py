@@ -278,6 +278,27 @@ class Certificates(unittest.TestCase):
             "application-identifier": "ENTTEAM123.com.example.*"}), UDID)
         self.assertEqual(self.sign(ent, keep).main_id, "com.example.com.a.ENTTEAM123")
 
+    def test_certificate_bundle_id_requires_an_exact_profile(self):
+        exact = enterprise.save(self.p12, "secret", profile(self.cert, Entitlements={
+            "application-identifier": "ENTTEAM123.com.example.fixed"}), UDID)
+        src = app_ipa("com.a", "A")
+        prepared = enterprise.prepare_and_sign(exact, src, install.Options(use_cert_id=True), None,
+                                               lambda s: None, lambda s, p: None)
+        self.assertEqual(prepared.main_id, "com.example.fixed")
+
+        enterprise.forget()
+        wildcard = enterprise.save(self.p12, "secret", profile(self.cert, Entitlements={
+            "application-identifier": "ENTTEAM123.com.example.*"}), UDID)
+        with self.assertRaisesRegex(install.InstallError, "exact App ID"):
+            enterprise.prepare_and_sign(wildcard, src, install.Options(use_cert_id=True), None,
+                                        lambda s: None, lambda s, p: None)
+
+        store = app_mod.App()
+        apple = app_mod.Job(None, None, None, UDID, "device")
+        entry = install.Installed(original_id="com.a", name="A", version="1", ipa_path=src)
+        with self.assertRaisesRegex(app_mod.TaskError, "exact App ID"):
+            store.sign_and_install(apple, src, install.Options(use_cert_id=True), install.Reuse(), entry)
+
     def test_its_app_store_copy_on_the_device(self):
         real = services.install, services.installed_apps
         self.addCleanup(lambda: (setattr(services, "install", real[0]), setattr(services, "installed_apps", real[1]),

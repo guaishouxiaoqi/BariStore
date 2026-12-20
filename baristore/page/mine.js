@@ -265,6 +265,7 @@ VIEWS.installed = (p) => {
       ${line(t("Increased Memory Limit"), esc(memory))}
       ${line(t("Extensions"), i.options.remove_extensions ? t("Removed") : i.options.main_profile ? t("Kept, on the main profile") : t("Kept"))}
       ${line(t("Installed from"), i.source_url ? t("Store") : t("Added IPA"))}
+      ${i.workspace_note ? line(t("Workspace note"), esc(i.workspace_note)) : ""}
       ${S.setup.enterprise.length ? line(t("Signed by"), i.signer ? esc(S.setup.enterprise.find((c) => c.serial === i.signer)?.team_name || "") : t("Apple ID")) : ""}
       ${identifierRow(ids.length ? ids : [i.bundle_id])}</div>
     ${lab("JIT")}<div class="card">${jitScriptRow(i.bundle_id, t(JIT_NAMES[i.jit_auto] || "Attach only"))}</div>

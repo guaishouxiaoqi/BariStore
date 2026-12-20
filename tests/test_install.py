@@ -78,6 +78,10 @@ class Install(unittest.TestCase):
 
     def test_install_reinstall_and_command(self):
         # What the pairing tool this branch held before left.
+        account = os.path.join(self.docs, ".baristore", "account.plist")
+        os.makedirs(os.path.dirname(account))
+        with open(account, "wb") as f:
+            f.write(b"saved Apple ID session")
         lab = os.path.join(self.docs, "BariStore")
         os.makedirs(os.path.join(lab, "pairing"))
         os.makedirs(os.path.join(lab, "data"))
@@ -95,6 +99,8 @@ class Install(unittest.TestCase):
         command = os.path.join(self.docs, "bin", "baristore")
         self.assertTrue(os.access(command, os.X_OK))
         self.assertTrue(os.path.isfile(os.path.join(self.docs, ".baristore", "app", "baristore", "page", "index.html")))
+        with open(account, "rb") as f:
+            self.assertEqual(f.read(), b"saved Apple ID session")
         self.assertEqual(sorted(os.listdir(lab)), ["data"])
         self.assertTrue(os.path.isfile(os.path.join(lab, "data", "pairing.plist")))
         self.assertFalse(os.path.exists(os.path.join(self.docs, ".baristore", "install")))
@@ -114,6 +120,8 @@ class Install(unittest.TestCase):
         open(marker, "w").close()
         self.assertIn("BariStore is installed.", self.install())
         self.assertFalse(os.path.exists(marker))
+        with open(account, "rb") as f:
+            self.assertEqual(f.read(), b"saved Apple ID session")
         # Data stays.
         self.assertTrue(os.path.isdir(os.path.join(self.docs, ".baristore")))
 
@@ -127,7 +135,8 @@ class Install(unittest.TestCase):
             script = f.read()
         r = subprocess.run(["sh", "-c", script], capture_output=True, env=self.env(TERM_PROGRAM="rootshell"),
                            cwd=self.docs, timeout=60)
-        self.assertIn("curl -fsSL https://barismd.github.io/BariStore/install.sh | sh", r.stdout.decode())
+        self.assertIn("curl -fsSL https://raw.githubusercontent.com/guaishouxiaoqi/BariStore/custom-signing-options/docs/install.sh | sh",
+                      r.stdout.decode())
         self.assertEqual(os.listdir(self.docs), [])
 
     def test_failed_download_keeps_the_install(self):

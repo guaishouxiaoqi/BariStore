@@ -63,7 +63,7 @@ class Enterprise(Profile):
         app is signed with that App ID's application-identifier, as Feather
         and zsign sign, each under an identifier of its own (iOS tells apps
         apart by CFBundleIdentifier, so they stay side by side)."""
-        return not self.app_id.endswith("*")
+        return bool(self.app_id) and not self.app_id.endswith("*")
 
     def for_extension(self, identifier):
         """The extension profile for an extension under `identifier`: its own
@@ -255,7 +255,11 @@ def prepare_and_sign(ent, ipa_path, opts, previous, status, progress):
     apps = sorted((b for b in ipa.bundles() if b.kind != bundle.FRAMEWORK), key=lambda b: b.depth())
     prefix = "" if ent.one_app() else ent.app_id[:-1]
     kept = previous and (previous[1].get(main.dir) or previous[0])
-    if kept and kept.startswith(prefix):
+    if opts.use_cert_id and not ent.one_app():
+        raise install.InstallError("Choose a certificate with an exact App ID.")
+    if opts.use_cert_id:
+        main_new = ent.app_id
+    elif kept and kept.startswith(prefix):
         main_new = kept
     elif opts.keep_id and main.id.startswith(prefix) and not opts.copy:
         main_new = main.id

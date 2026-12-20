@@ -360,7 +360,8 @@ class Ipa:
                 first = codesign.read_head(f, info.file_size, head)
                 return Entry(first, mode, raw=info, streamed=info.file_size)
             name = info.filename
-            if symlink or codesign.is_macho(head) or name.endswith((".plist", ".mobileprovision")):
+            if symlink or codesign.is_macho(head) or name.endswith((".plist", ".mobileprovision",
+                                                                       ".lproj/InfoPlist.strings")):
                 return Entry(head + f.read(), mode, symlink, raw=info)
             sha1, sha256 = hashlib.sha1(head), hashlib.sha256(head)
             while True:
@@ -423,6 +424,42 @@ class Ipa:
         binary = bool(old and old.data.startswith(b"bplist00"))
         data = plistlib.dumps(info, fmt=plistlib.FMT_BINARY if binary else plistlib.FMT_XML)
         self.put(path, data, old.mode if old else 0o644)
+
+    def rename_app(self, app, name):
+        """Set the app's visible name without changing its executable or identifier."""
+        info = dict(app.info)
+        info["CFBundleName"] = info["CFBundleDisplayName"] = name
+        self.write_info(app.dir, info)
+        app.info, app.name = info, name
+        prefix = app.dir + "/"
+        for path, entry in list(self.files.items()):
+            if entry.symlink or not path.startswith(prefix) or not path.endswith(".lproj/InfoPlist.strings"):
+                continue
+            data = entry.data
+            try:
+                localized = plistlib.loads(data)
+            except Exception:
+                localized = None
+            if isinstance(localized, dict):
+                localized["CFBundleName"] = localized["CFBundleDisplayName"] = name
+                data = plistlib.dumps(localized, fmt=plistlib.FMT_BINARY if data.startswith(b"bplist00")
+                                      else plistlib.FMT_XML)
+            else:
+                encoding = "utf-16" if data.startswith((b"\xff\xfe", b"\xfe\xff")) else \
+                    "utf-8-sig" if data.startswith(b"\xef\xbb\xbf") else "utf-8"
+                try:
+                    text = data.decode(encoding)
+                except UnicodeDecodeError:
+                    continue
+                escaped = name.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n") \
+                    .replace("\r", "\\r").replace("\t", "\\t")
+                pattern = re.compile(r'(?m)^([ \\t]*"?(?:CFBundleName|CFBundleDisplayName)"?[ \\t]*=[ \\t]*)'
+                                     r'"(?:\\\\.|[^"\\\\])*"([ \\t]*;[ \\t]*)$')
+                text, count = pattern.subn(lambda m: m.group(1) + '"' + escaped + '"' + m.group(2), text)
+                if not count:
+                    continue
+                data = text.encode(encoding)
+            self.put(path, data, entry.mode)
 
     def code_resources(self, d, executable):
         prefix = d + "/"

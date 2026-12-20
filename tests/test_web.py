@@ -59,6 +59,51 @@ class Web(unittest.TestCase):
                                headers={"Content-Type": "application/json"})
         return json.loads(data)
 
+    def test_device_install_options_are_parsed_without_changing_livecontainer_routes(self):
+        options = web._options({"app_name": "Renamed", "workspace_note": "QA build", "use_cert_id": True,
+                                "keep_id": True})
+        self.assertEqual((options.app_name, options.workspace_note, options.use_cert_id, options.keep_id),
+                         ("Renamed", "QA build", True, False))
+        from baristore import install
+        self.assertFalse(install.Options.of({"use_cert_id": True, "keep_id": True}).keep_id)
+
+    def test_livecontainer_routes_ignore_device_signing_options(self):
+        calls = []
+
+        class FakeApp:
+            def spawn(self, title, request, job, renew=True):
+                job(self)
+                return True
+
+            def lc_install(self, *args):
+                calls.append(("lc_install", args))
+
+            def lc_install_local(self, *args):
+                calls.append(("lc_install_local", args))
+
+        fake = FakeApp()
+        for request, expected in (
+                ({"action": "lc_install", "key": "app.key", "version": 2, "offer": "offer", "name": "App",
+                  "app_name": "Renamed", "workspace_note": "internal", "use_cert_id": True},
+                 ("lc_install", ("app.key", 2, "offer"))),
+                ({"action": "lc_install_local", "path": "/tmp/app.ipa", "name": "App", "app_name": "Renamed",
+                  "workspace_note": "internal", "use_cert_id": True},
+                 ("lc_install_local", ("/tmp/app.ipa",)))):
+            self.assertEqual(web.action(fake, request, self.web), {"ok": True, "message": "started"})
+            self.assertEqual(calls.pop(), expected)
+
+    def test_signing_option_labels_are_translated_in_every_language(self):
+        keys = ("Use certificate's Bundle ID", "Uses the exact App ID in the selected certificate profile. The app may replace another app with the same Bundle ID.",
+                "The original ID may be needed for notifications. The App Store copy cannot coexist.", "App name",
+                "Leave blank to keep the app's name", "Changes the name shown on the device.", "Workspace note",
+                "Optional note", "Saved only in BariStore; it is not added to the app.", "Custom app name",
+                "Choose a certificate with an exact App ID.")
+        for code in ("ar", "es", "fr", "ja", "pt", "ru", "tr", "zh", "zh-Hant"):
+            with open(os.path.join(os.path.dirname(__file__), "..", "baristore", "lang", code + ".json"),
+                      encoding="utf-8") as f:
+                catalog = json.load(f)
+            self.assertFalse([key for key in keys if not catalog.get(key)], code)
+
     def test_the_log_keeps_to_what_changes_something(self):
         said = []
         real, web.log = web.log, said.append

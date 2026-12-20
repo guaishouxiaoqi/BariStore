@@ -57,29 +57,39 @@ class Options:
     (an app installed before 1.3.4 has an App ID for each); keep_id: signed
     with a certificate, the app keeps its own identifier, so the
     notifications sent to it reach it (issue 57; an app installed before
-    keeps the identifier it has)."""
+    keeps the identifier it has); use_cert_id: use a certificate profile's
+    exact App ID as the main bundle identifier (mutually exclusive with
+    keep_id); app_name: the app's display name; workspace_note: a note kept
+    only in BariStore's local app record."""
 
     def __init__(self, remove_extensions=False, increased_memory=False, icon="", copy="", main_profile=False,
-                 keep_id=False):
+                 keep_id=False, use_cert_id=False, app_name="", workspace_note=""):
         self.remove_extensions, self.increased_memory, self.icon = remove_extensions, increased_memory, icon
         self.copy = copy if copy in LIVECONTAINER_COPIES else ""
-        self.main_profile, self.keep_id = main_profile, keep_id
+        self.main_profile, self.use_cert_id = main_profile, use_cert_id is True
+        self.keep_id = keep_id is True and not self.use_cert_id
+        clean = lambda value, limit: "".join(c for c in value if c.isprintable()).strip()[:limit] \
+            if isinstance(value, str) else ""
+        self.app_name, self.workspace_note = clean(app_name, 80), clean(workspace_note, 160)
 
     def json(self):
         return {"remove_extensions": self.remove_extensions, "increased_memory": self.increased_memory,
-                "icon": self.icon, "copy": self.copy, "main_profile": self.main_profile, "keep_id": self.keep_id}
+                "icon": self.icon, "copy": self.copy, "main_profile": self.main_profile, "keep_id": self.keep_id,
+                "use_cert_id": self.use_cert_id, "app_name": self.app_name, "workspace_note": self.workspace_note}
 
     @classmethod
     def of(cls, d):
         d = d if isinstance(d, dict) else {}
         text = lambda k: d.get(k) if isinstance(d.get(k), str) else ""
         return cls(d.get("remove_extensions") is True, d.get("increased_memory") is True, text("icon"), text("copy"),
-                   d.get("main_profile") is True, d.get("keep_id") is True)
+                   d.get("main_profile") is True, d.get("keep_id") is True, d.get("use_cert_id") is True,
+                   text("app_name"), text("workspace_note"))
 
 
 # Installed: what BariStore keeps of an app it installed (installed.json).
 FIELDS = {"bundle_id": "", "original_id": "", "name": "", "version": "", "source_url": "", "ipa_path": "",
           "team": "", "expires": 0, "installed_at": 0, "icon_url": "", "ids": {}, "increased_memory": False,
+          "workspace_note": "",
           "kind": "", "cert_serial": "", "store_key": "", "origin": "", "channel": "", "custom_icon": "",
           "lc_cert": "", "jit_requests": [], "jit_read": False, "version_date": "", "ipa_version": "",
           "ipa_build": "", "ipa_id": ""}
@@ -135,7 +145,7 @@ class Installed:
         refresh): its own, and Increased Memory Limit kept once it has it."""
         o = self.options
         return Options(o.remove_extensions, o.increased_memory or self.increased_memory, o.icon, o.copy,
-                       o.main_profile, o.keep_id)
+                       o.main_profile, o.keep_id, o.use_cert_id, o.app_name, o.workspace_note)
 
 
 def custom_identifier(typed, team):
@@ -506,6 +516,8 @@ def read_ipa(ipa_path, opts, team, status, progress):
     if opts.copy:
         bundle.livecontainer_copy(ipa, opts.copy, team)
     main = ipa.main_app()
+    if opts.app_name:
+        ipa.rename_app(main, opts.app_name)
     if opts.icon:
         picture = icons.custom_icon(opts.icon)
         if picture is None:

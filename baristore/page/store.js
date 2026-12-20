@@ -157,7 +157,7 @@ function searched(q) {
 function freshOpts() {
   return { remove_extensions: !!S.settings.remove_extensions, increased_memory: !!S.settings.increased_memory,
            main_profile: mainProfileOn(), keep_id: S.settings.keep_id !== false, reuse_id: null, reuse_extensions: false,
-           custom_id: "", icon: "",
+           custom_id: "", app_name: "", workspace_note: "", use_cert_id: false, icon: "",
            icon_url: "" };
 }
 /** The app of an install page: a store app, or an added IPA. */
@@ -179,6 +179,8 @@ function copyDefaults(app, p) {
   o.increased_memory = !!(copy.options.increased_memory || copy.increased_memory);
   o.remove_extensions = !!copy.options.remove_extensions;
   o.main_profile = !!copy.options.main_profile;
+  o.app_name = copy.options.app_name || "";
+  o.workspace_note = copy.workspace_note || copy.options.workspace_note || "";
   o.icon = copy.options.icon || "";
   o.icon_url = o.icon ? "custom:" + o.icon : "";
 }
@@ -298,7 +300,7 @@ function customId(typed) {
 }
 function customIdNote(typed) {
   const full = customId(typed);
-  return full ? t("Installs as {0}: an App ID belongs to one developer everywhere, so your team is added. Apple sees this, not the app's name.", full)
+  return full ? t("Installs as {0}: this custom App ID is also the Bundle ID. The team ID is included.", full)
     : t("Letters, digits, '-' and dots, such as com.example.app.");
 }
 function typedId(value) { cur().opts.custom_id = value; $("#customnote").textContent = customIdNote(value); }
@@ -373,10 +375,22 @@ function advancedHtml(app, p) {
       ${!S.setup.enterprise.length ? "" : toggleRow("opt:keep_id", t("Keep original ID"),
         t("The original ID may be needed for notifications. The App Store copy cannot coexist."),
         o.keep_id, false, sq("bell", COLOURS.red))}
+      ${S.setup.enterprise.some((c) => c.app_id && !c.app_id.endsWith("*")) ? toggleRow("opt:use_cert_id", t("Use certificate's Bundle ID"),
+        t("Uses the exact App ID in the selected certificate profile. The app may replace another app with the same Bundle ID."),
+        o.use_cert_id, false, sq("idc", COLOURS.purple)) : ""}
       <div class="li">${iconHtml(shown, "i30")}<div class="grow"><div>${t("App icon")}</div>
         <div class="muted small">${o.icon ? t("Your picture") : t("The app's own")}</div></div>
         ${o.icon ? `<button class="get" onclick="const o = cur().opts; o.icon = ''; o.icon_url = ''; render()">${t("Reset")}</button>` : ""}
         <button class="get" onclick="choosePageIcon()">${t("Choose")}</button></div></div>
+      <div style="padding:10px 12px 4px">${lab(t("App name"))}
+        <input class="field" maxlength="80" dir="auto" autocomplete="off" aria-label="${esc(t("App name"))}"
+          value="${esc(o.app_name)}" placeholder="${esc(t("Leave blank to keep the app's name"))}"
+          oninput="cur().opts.app_name=this.value">
+        <div class="muted small" style="margin-top:6px">${t("Changes the name shown on the device.")}</div></div>
+      <div style="padding:10px 12px 12px">${lab(t("Workspace note"))}
+        <input class="field" maxlength="160" dir="auto" autocomplete="off" aria-label="${esc(t("Workspace note"))}"
+          value="${esc(o.workspace_note)}" placeholder="${esc(t("Optional note"))}" oninput="cur().opts.workspace_note=this.value">
+        <div class="muted small" style="margin-top:6px">${t("Saved only in BariStore; it is not added to the app.")}</div></div>
     ${appIds}</div>`;
 }
 /** Advanced, closed: what it holds in one line. */
@@ -386,6 +400,10 @@ function advancedSummary(app, p) {
   if (S.setup.signed_in) parts.push(idChoice(app, p.opts).title);
   if (p.opts.remove_extensions) parts.push(t("Remove extensions"));
   if (p.opts.increased_memory) parts.push(t("Increased Memory Limit"));
+  if (p.opts.keep_id) parts.push(t("Keep original ID"));
+  if (p.opts.use_cert_id) parts.push(t("Use certificate's Bundle ID"));
+  if (p.opts.app_name) parts.push(t("Custom app name"));
+  if (p.opts.workspace_note) parts.push(t("Workspace note"));
   if (p.opts.icon) parts.push(t("Your picture"));
   return parts.join(" · ");
 }
@@ -526,15 +544,24 @@ function installOpts(app, p) {
     return null;
   }
   return { remove_extensions: o.remove_extensions, increased_memory: o.increased_memory, icon: o.icon,
-           main_profile: !!o.main_profile && !o.remove_extensions, keep_id: !!o.keep_id,
+           main_profile: !!o.main_profile && !o.remove_extensions, keep_id: !!o.keep_id && !o.use_cert_id,
+           use_cert_id: !!o.use_cert_id, app_name: o.app_name, workspace_note: o.workspace_note,
            reuse_id: c?.custom ? "" : c?.id || "", custom_id: c?.custom ? o.custom_id.trim() : "",
            reuse_extensions: !!(o.reuse_extensions && extensionsToo(c, p)?.ok) };
+}
+function exactCertificate(signer) {
+  const cert = S.setup.enterprise.find((c) => c.serial === signer);
+  return !!cert?.app_id && !cert.app_id.endsWith("*");
 }
 function install() {
   const p = cur(), a = appOf(p.key), o = a && installOpts(a, p);
   if (!o) return;
   const { offer, v: version } = p;
   chooseSigner(a, async (signer) => {
+    if (o.use_cert_id && !exactCertificate(signer)) {
+      toast(t("Choose a certificate with an exact App ID."), true);
+      return;
+    }
     haptic();
     const r = await act("install", { key: a.key, version, offer, name: a.name, signer, ...o });
     if (!r.ok) toast(r.message, true);
@@ -654,6 +681,10 @@ function installLocal() {
   const p = cur(), ipa = p.ipa, o = installOpts(ipa, p);
   if (!o) return;
   chooseSigner(ipa, async (signer) => {
+    if (o.use_cert_id && !exactCertificate(signer)) {
+      toast(t("Choose a certificate with an exact App ID."), true);
+      return;
+    }
     haptic();
     taskIpa = { name: ipa.name, icon_url: ipa.icon_url, action: "install_local" };
     const r = await act("install_local", { path: ipa.path, name: ipa.name, url: ipa.url || "", signer, ...o });

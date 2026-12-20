@@ -555,7 +555,9 @@ def _reuse(app, r):
 
 def _options(r):
     return install.Options(r.get("remove_extensions") is True, r.get("increased_memory") is True, _s(r, "icon"),
-                           main_profile=r.get("main_profile") is True, keep_id=r.get("keep_id") is True)
+                           main_profile=r.get("main_profile") is True, keep_id=r.get("keep_id") is True,
+                           use_cert_id=r.get("use_cert_id") is True, app_name=_s(r, "app_name"),
+                           workspace_note=_s(r, "workspace_note"))
 
 
 # The actions the log has no use for: those that read, poll or follow the page, and those that start a task, whose
