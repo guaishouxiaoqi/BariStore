@@ -491,6 +491,7 @@ function focusEditor(id) {
 }
 function currentInstallName(p) {
   if (p.opts.app_name) return p.opts.app_name;
+  if (p.current_name) return p.current_name;
   if (p.kind === "local") return p.ipa.name || "";
   const app = appOf(p.key);
   return app?.versions[p.v]?.app_name || app?.name || "";
@@ -498,7 +499,8 @@ function currentInstallName(p) {
 function installBundleId(p) {
   const o = p.opts, app = pageApp(p);
   if (o.bundle_id) return o.bundle_id;
-  if (o.use_cert_id) return S.setup.enterprise.find((c) => c.app_id && !c.app_id.endsWith("*"))?.app_id || app?.bundle_id || "";
+  if (o.use_cert_id) return p.certificateAppId || S.setup.enterprise.find((c) => c.app_id && !c.app_id.endsWith("*"))?.app_id || app?.bundle_id || "";
+  if (p.restore_bundle_id) return p.restore_bundle_id;
   return app?.bundle_id || "";
 }
 function editAppName(p) {
@@ -506,7 +508,7 @@ function editAppName(p) {
   ask({ title: "Edit app name", ok: "OK",
     html: () => `<input class="field" id="edit-app-name" maxlength="80" dir="auto" autocomplete="off" value="${esc(value)}" onkeydown="if(event.key==='Enter')confirmed()">`,
     check: () => { value = $("#edit-app-name")?.value || ""; return true; },
-    run: () => { p.opts.app_name = value.trim().slice(0, 80); render(); } });
+    run: () => { p.opts.app_name = value.trim().slice(0, 80); p.changed ||= {}; p.changed.app_name = true; render(); } });
   focusEditor("edit-app-name");
 }
 function editBundleId(p) {
@@ -521,8 +523,8 @@ function editBundleId(p) {
       if (!valid) { toast(t("Enter a valid Bundle ID, such as com.example.app."), true); return false; }
       return true;
     },
-    run: () => { p.opts.bundle_id = value; p.opts.use_cert_id = false; render(); },
-    other: { label: t("Reset"), run: () => { p.opts.bundle_id = ""; p.opts.use_cert_id = false; render(); } } });
+    run: () => { p.opts.bundle_id = value; p.opts.use_cert_id = false; p.changed ||= {}; p.changed.bundle_id = true; p.changed.use_cert_id = true; render(); },
+    other: { label: t("Reset"), run: () => { p.opts.bundle_id = ""; p.opts.use_cert_id = false; p.changed ||= {}; p.changed.bundle_id = true; p.changed.use_cert_id = true; render(); } } });
   focusEditor("edit-bundle-id");
 }
 function editWorkspaceNote(p) {
@@ -530,26 +532,35 @@ function editWorkspaceNote(p) {
   ask({ title: "Workspace note", ok: "OK",
     html: () => `<input class="field" id="edit-workspace-note" maxlength="160" dir="auto" autocomplete="off" value="${esc(value)}" onkeydown="if(event.key==='Enter')confirmed()">`,
     check: () => { value = $("#edit-workspace-note")?.value || ""; return true; },
-    run: () => { p.opts.workspace_note = value.trim().slice(0, 160); render(); } });
+    run: () => { p.opts.workspace_note = value.trim().slice(0, 160); p.changed ||= {}; p.changed.workspace_note = true; render(); } });
   focusEditor("edit-workspace-note");
 }
 function useCertificateBundleId(p) {
-  if (!S.setup.enterprise.some((c) => c.app_id && !c.app_id.endsWith("*"))) {
+  const cert = p.signer ? S.setup.enterprise.find((c) => c.serial === p.signer) :
+    S.setup.enterprise.find((c) => c.app_id && !c.app_id.endsWith("*"));
+  if (!cert?.app_id || cert.app_id.endsWith("*")) {
     toast(t("Choose a certificate with an exact App ID."), true);
     return;
   }
   p.opts.use_cert_id = true;
   p.opts.bundle_id = "";
+  p.certificateAppId = cert.app_id;
+  p.changed ||= {};
+  p.changed.use_cert_id = true;
+  p.changed.bundle_id = true;
   render();
 }
-function openInstallEditMenu(button) {
-  const p = cur();
-  openActionMenu(button, [
+function openInstallEditMenu(button, target) {
+  const p = target || cur();
+  const items = [
     { id: "name", label: t("Edit app name"), icon: "edit" },
-    { id: "bundle", label: t("Edit Bundle ID"), icon: "idc" },
-    { id: "cert", label: t("Use certificate's Bundle ID"), icon: "cert" },
+    ...(p.allowBundleId === false ? [] : [
+      { id: "bundle", label: t("Edit Bundle ID"), icon: "idc" },
+      { id: "cert", label: t("Use certificate's Bundle ID"), icon: "cert" },
+    ]),
     { id: "note", label: t("Workspace note"), icon: "edit" },
-  ], (id) => {
+  ];
+  openActionMenu(button, items, (id) => {
     if (id === "name") editAppName(p);
     else if (id === "bundle") editBundleId(p);
     else if (id === "cert") useCertificateBundleId(p);

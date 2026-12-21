@@ -714,7 +714,8 @@ def action(app, r, web):
             return ok("Saved: %s gets it with its next update." % title)
         if name == "sign_again":
             bid = _s(r, "bundle_id")
-            return started("Signing %s again" % _s(r, "name"), lambda a: a.sign_again(bid))
+            changes = r.get("signing_options")
+            return started("Signing %s again" % _s(r, "name"), lambda a: a.sign_again(bid, changes))
         if name == "save_records":
             return started("Saving", lambda a: a.save_records(), renew=False)
         if name == "clear_offline":
@@ -804,9 +805,12 @@ def action(app, r, web):
             return ok("removed")
         if name == "update_app":
             bid = _s(r, "bundle_id")
-            return started("Updating %s" % _s(r, "name"), lambda a: a.update_app(bid, _s(r, "offer")))
+            changes = r.get("signing_options")
+            return started("Updating %s" % _s(r, "name"),
+                           lambda a: a.update_app(bid, _s(r, "offer"), changes))
         if name == "update_all":
-            return started("Updating apps", lambda a: a.update_all(r.get("offers") or {}))
+            changes = r.get("signing_options")
+            return started("Updating apps", lambda a: a.update_all(r.get("offers") or {}, changes))
         if name == "update":
             return started("Updating BariStore", lambda a: a.update())
         if name == "place_pairing":

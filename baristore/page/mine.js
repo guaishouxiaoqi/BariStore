@@ -21,6 +21,46 @@ function mineRow(i) {
     <button class="get" data-id="${esc(i.bundle_id)}" data-name="${esc(i.name)}" onclick="event.stopPropagation();refreshApp(this.dataset.id, this.dataset.name)">${t("Refresh")}</button>`;
 }
 function refreshApp(id, name) { haptic(); act("refresh", { bundle_id: id, name }).then((r) => { if (!r.ok) toast(r.message, true); }); }
+function installedSigningTarget(id) {
+  const page = cur(), i = installedOf(id);
+  if (!i || isLcKind(i.kind)) return null;
+  page.signingEdits ||= {};
+  return page.signingEdits[id] ||= {
+    current_bundle_id: i.bundle_id,
+    current_name: i.name,
+    restore_bundle_id: i.original_id || i.bundle_id,
+    signer: i.signer,
+    allowBundleId: !!i.signer,
+    certificateAppId: S.setup.enterprise.find((c) => c.serial === i.signer)?.app_id || "",
+    opts: { app_name: i.options?.app_name || i.name, bundle_id: i.options?.bundle_id || "",
+      use_cert_id: !!i.options?.use_cert_id, workspace_note: i.options?.workspace_note || i.workspace_note || "" },
+    changed: {},
+  };
+}
+function editInstalledSigningOptions(button) {
+  const target = installedSigningTarget(button.dataset.id);
+  if (target) openInstallEditMenu(button, target);
+}
+function signingChanges(target) {
+  const changes = Object.fromEntries(Object.keys(target.changed || {}).map((key) => [key, target.opts[key]]));
+  return Object.keys(changes).length ? changes : undefined;
+}
+function hasChangedIdentity(target) {
+  if (!target.changed?.bundle_id && !target.changed?.use_cert_id) return false;
+  const id = target.opts.use_cert_id ? target.certificateAppId : target.opts.bundle_id || target.restore_bundle_id;
+  return !!id && id !== target.current_bundle_id;
+}
+function confirmSeparateIdentity(targets, run) {
+  if (!targets.some(hasChangedIdentity)) return run();
+  ask({ title: t("Install as a separate app?"), message: t("Changing the Bundle ID installs a separate app; the current app and its data remain installed."),
+    ok: t("OK"), run });
+}
+function signInstalledAgain(id) {
+  const i = installedOf(id), target = installedSigningTarget(id);
+  if (!i || !target || !i.ipa) return;
+  const run = () => actShown("sign_again", { bundle_id: id, name: i.name, signing_options: signingChanges(target) });
+  confirmSeparateIdentity([target], run);
+}
 VIEWS.home_apps = (p) => {
   const list = (S.installed || []).slice().sort((a, b) => a.name.localeCompare(b.name));
   const n = updatesCount();
@@ -269,9 +309,11 @@ VIEWS.installed = (p) => {
   // ends): the icon in its ring beside its name, its time left, Refresh wide under them, JIT small.
   return navBar(`${iconHtml(i, "i30")}`, `<button class="get fill late" ${refresh}>${t("Refresh")}</button>
       <button class="circ" aria-label="${t("Options")}" data-id="${esc(id)}" onclick="openMenu(this,true)">•••</button>`)
-    + `<div class="dhead ins" id="dhead">${ringIcon(i, left, "i120")}<div class="col"><h1 dir="auto">${esc(i.name)}</h1>
+    + `<div class="dhead ins" id="dhead">${ringIcon(i, left, "i120")}<div class="col"><div style="display:flex;align-items:center;gap:8px"><h1 dir="auto" style="flex:1;min-width:0">${esc(i.name)}</h1>
+        ${!lc ? `<button class="circ" aria-label="${t("Options")}" data-id="${esc(id)}" onclick="editInstalledSigningOptions(this)">${ic("edit")}</button>` : ""}</div>
       ${left ? `<div class="subrow"><span class="chip ${left.cls}" aria-label="${esc(left.text)}">${left.short}</span></div>` : ""}
       <div class="acts"><button class="btn dl" ${refresh}>${ic("refresh")}<span class="ell">${t("Refresh")}</span></button>
+        ${!lc && i.ipa ? `<button class="lclink" data-id="${esc(id)}" onclick="signInstalledAgain(this.dataset.id)">${ic("cert")}<span class="ell">${t("Sign again")}</span></button>` : ""}
         <button class="lclink" data-id="${esc(id)}" data-name="${esc(i.name)}" onclick="actShown('jit',{bundle_id:this.dataset.id,name:this.dataset.name})">${ic("bolt")}<span class="ell">${t("Open with JIT")}</span></button>
       </div></div></div>
     ${tracks.length ? `${lab(t("Beta updates"))}<div class="seg">${tracks.map((c) => `<button class="${c === i.channel || (stable(c) && stable(i.channel)) ? "on" : ""}" data-id="${esc(id)}" data-c="${esc(c)}"
@@ -342,20 +384,62 @@ function versionChange(from, to) {
   return `<button class="version-change small" data-from="${esc(from || "?")}" data-to="${esc(to)}"
       onclick="showVersion(this.dataset.to,this.dataset.from)"><span class="ell">${ver(to)}</span>${chev()}</button>`;
 }
+function updateTarget(p, u) {
+  p.signingEdits ||= {};
+  if (p.signingEdits[u.bundle_id]) return p.signingEdits[u.bundle_id];
+  const i = installedOf(u.bundle_id);
+  if (!i || isLcKind(i.kind)) return null;
+  return p.signingEdits[u.bundle_id] = {
+    current_bundle_id: i.bundle_id,
+    current_name: i.name,
+    restore_bundle_id: i.original_id || i.bundle_id,
+    signer: i.signer,
+    allowBundleId: !!i.signer,
+    certificateAppId: S.setup.enterprise.find((c) => c.serial === i.signer)?.app_id || "",
+    opts: { app_name: i.options?.app_name || i.name, bundle_id: i.options?.bundle_id || "",
+      use_cert_id: !!i.options?.use_cert_id, workspace_note: i.options?.workspace_note || i.workspace_note || "" },
+    changed: {},
+  };
+}
+function editUpdateSigningOptions(button) {
+  const u = S.updates.find((x) => x.bundle_id === button.dataset.id), target = u && updateTarget(cur(), u);
+  if (target) openInstallEditMenu(button, target);
+}
+function runUpdateApp(id, name, offer) {
+  const p = cur(), u = (S.updates || []).find((x) => x.bundle_id === id), target = u && updateTarget(p, u);
+  const changes = target && signingChanges(target);
+  const run = () => actShown("update_app", { bundle_id: id, name, offer, ...(changes ? { signing_options: changes } : {}) });
+  if (target) confirmSeparateIdentity([target], run); else run();
+}
+function updateAll() {
+  const p = cur(), offers = Object.fromEntries((S.updates || []).map((u) => [u.bundle_id, u.offer]));
+  const changes = {}, targets = [];
+  for (const u of S.updates || []) {
+    const target = updateTarget(p, u);
+    if (target) {
+      targets.push(target);
+      const edit = signingChanges(target);
+      if (edit) changes[u.bundle_id] = edit;
+    }
+  }
+  const run = () => { haptic(); return actShown("update_all", { offers, ...(Object.keys(changes).length ? { signing_options: changes } : {}) }); };
+  confirmSeparateIdentity(targets, run);
+}
 /** Updates: newer versions from the apps' sources (each on its own track), and a newer BariStore. */
 VIEWS.updates = (p) => {
   const ups = S.updates || [];
   const rows = batched(ups, p, (u) => `<div class="li">${iconHtml({ name: u.name, icon_url: u.icon_url })}
       <div class="grow"><div class="ell b" dir="auto">${esc(u.name)}</div>
       ${versionChange(u.from, u.to)}</div>
+      ${!isLcKind(installedOf(u.bundle_id)?.kind) ? `<button class="circ" aria-label="${t("Options")}" data-id="${esc(u.bundle_id)}" onclick="editUpdateSigningOptions(this)">${ic("edit")}</button>` : ""}
       <button class="get" data-id="${esc(u.bundle_id)}" data-offer="${esc(u.offer)}" data-name="${esc(u.name)}"
-        onclick="actShown('update_app',{bundle_id:this.dataset.id,name:this.dataset.name,offer:this.dataset.offer})">${t("Update")}</button></div>`);
+        onclick="runUpdateApp(this.dataset.id,this.dataset.name,this.dataset.offer)">${t("Update")}</button></div>`);
   // BariStore as the other apps are (E21): the version the branch holds, the one it has.
   const self = S.self_update ? `<div class="li"><div class="icon"><img src="logo.png" alt="" class="fade ok"></div>
       <div class="grow"><div class="b">BariStore</div>${versionChange(S.version, S.self_update)}</div>
       <button class="get" onclick="actShown('update')">${t("Update")}</button></div>` : "";
   const body = p.checking ? `<div class="empty"><div style="position:relative;height:40px"><span class="spin"></span></div>${t("Checking your sources…")}</div>`
-    : rows || self ? `${ups.length > 1 ? `<div class="btns" style="padding-top:4px;padding-bottom:14px"><button class="btn" onclick="haptic();actShown('update_all',{offers:Object.fromEntries(S.updates.map(u=>[u.bundle_id,u.offer]))})">${ic("update")}${t("Update all")}</button></div>` : ""}
+    : rows || self ? `${ups.length > 1 ? `<div class="btns" style="padding-top:4px;padding-bottom:14px"><button class="btn" onclick="updateAll()">${ic("update")}${t("Update all")}</button></div>` : ""}
       <div class="card apps" style="--sep:84px">${self}${rows}</div>`
     : `<div class="empty">${t("No updates found.")}${p.error ? `<div class="note">${esc(tr(p.error))}</div>` : ""}</div>`;
   return pageHtml(t("Updates"), (p.error && (rows || self) ? `<div class="notice">${esc(tr(p.error))}</div>` : "") + body + `<div class="btns"><button class="btn sec" ${p.checking ? "disabled" : ""} onclick="checkUpdates()">${t("Check for updates")}</button></div>`);

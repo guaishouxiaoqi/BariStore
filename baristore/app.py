@@ -1604,7 +1604,10 @@ class App:
         if job.enterprise is None:
             opts = install.Options(opts.remove_extensions, opts.increased_memory, opts.icon, opts.copy,
                                    opts.main_profile, opts.keep_id, False, opts.app_name, opts.workspace_note)
-        new = not entry.bundle_id
+        changed_id = job.enterprise is not None and (
+            bool(opts.bundle_id and opts.bundle_id != entry.bundle_id) or
+            bool(opts.use_cert_id and job.enterprise.one_app() and job.enterprise.app_id != entry.bundle_id))
+        new = not entry.bundle_id or changed_id
         if new and job.enterprise is not None and opts.keep_id:
             self.not_beside_its_copy(job, ipa)
         if later:
@@ -1690,7 +1693,7 @@ class App:
 
     def _prepare(self, job, ipa, opts, reuse, entry, new):
         """Everything before the device: App IDs, profiles, the signing."""
-        previous = (entry.bundle_id, dict(entry.ids)) if entry.bundle_id else None
+        previous = (entry.bundle_id, dict(entry.ids)) if entry.bundle_id and not new else None
         moved = None
         if previous and entry.team != job.team.id and (entry.team or job.enterprise is not None):
             # Signed by another team (an Apple ID's, or a certificate's): iOS refuses an app under the same
@@ -2045,7 +2048,7 @@ class App:
                 self.i["app_ids"] = None
         return gone
 
-    def resign(self, job, entry, later=False):
+    def resign(self, job, entry, later=False, options=None):
         """The full refresh: signed and installed again from its stored IPA,
         with its options; that IPA cleared, its version downloaded again
         (same_version). `later`: signed only (sign_all)."""
@@ -2056,7 +2059,7 @@ class App:
             if (got.version, got.build) != (entry.ipa_version, entry.ipa_build) or (
                     got.id != (entry.ipa_id or entry.original_id) and not entry.options.copy):
                 raise TaskError(NOT_LISTED)
-        return self.sign_and_install(job, entry.ipa_path, entry.signing_options(), install.Reuse(), entry, later)
+        return self.sign_and_install(job, entry.ipa_path, options or entry.signing_options(), install.Reuse(), entry, later)
 
     def same_version(self, e):
         """A refresh never changes an app's version (issue 56): its stored
@@ -2153,17 +2156,45 @@ class App:
                             "to": o[2]["version"], "offer": store.offer_id(o[0], o[2])})
         return out
 
-    def update_app(self, bundle_id, expected=None):
+    def edited_signing_options(self, entry, changes=None):
+        """Merge the update/re-sign sheet's editable fields into the app's saved options."""
+        current = entry.signing_options()
+        if changes is None:
+            return current
+        if entry.kind in (install.LIVECONTAINER, install.LIVECONTAINER_SIDESTORE):
+            raise TaskError("LiveContainer apps are managed separately.")
+        if isinstance(changes, install.Options):
+            return changes
+        allowed = {"app_name", "bundle_id", "use_cert_id", "workspace_note"}
+        if not isinstance(changes, dict) or set(changes) - allowed:
+            raise TaskError("Invalid signing options.")
+        if any(not isinstance(changes.get(k, ""), str) for k in ("app_name", "bundle_id", "workspace_note")):
+            raise TaskError("Invalid signing options.")
+        if "use_cert_id" in changes and type(changes["use_cert_id"]) is not bool:
+            raise TaskError("Invalid signing options.")
+        app_name = changes.get("app_name", current.app_name or entry.name)
+        bundle_id = changes.get("bundle_id", current.bundle_id)
+        use_cert_id = changes.get("use_cert_id", current.use_cert_id)
+        workspace_note = changes.get("workspace_note", current.workspace_note or entry.workspace_note)
+        if "bundle_id" in changes and not bundle_id and not use_cert_id:
+            bundle_id = entry.original_id or ""
+        if use_cert_id and bundle_id:
+            raise TaskError("Invalid signing options.")
+        return install.Options(current.remove_extensions, current.increased_memory, current.icon, current.copy,
+                               current.main_profile, current.keep_id, use_cert_id, app_name, workspace_note,
+                               bundle_id)
+
+    def update_app(self, bundle_id, expected=None, signing_options=None):
         """Installs the newer version over the app, keeping its App IDs,
         options and what signed it."""
         e = next((x for x in install.installed() if x.bundle_id == bundle_id), None)
         if e is None:
             raise TaskError("BariStore did not install this app.")
         job = self.jobs()[0](e)
-        done = self.update_one(job, bundle_id, expected=expected)
+        done = self.update_one(job, bundle_id, expected=expected, signing_options=signing_options)
         return done + self.finish(job)
 
-    def update_one(self, job, bundle_id, later=False, expected=None):
+    def update_one(self, job, bundle_id, later=False, expected=None, signing_options=None):
         """The newer version over the app, the message for the page; `later`:
         signed only, and its Ready returned (update_all on mobile data, S27). Its old IPA goes once the new one
         is installed (feature 20: an update that fails leaves the app as it
@@ -2172,6 +2203,7 @@ class App:
         e = next((x for x in entries if x.bundle_id == bundle_id), None)
         if e is None:
             raise TaskError("BariStore did not install this app.")
+        opts = self.edited_signing_options(e, signing_options)
         o = self.offer(e)
         if o is None:
             raise TaskError("Its source no longer offers it.")
@@ -2184,6 +2216,9 @@ class App:
         current = self.offer(e)
         if current is None or store.offer_id(current[0], current[2]) != token:
             raise TaskError("This version is no longer offered.")
+        if signing_options is not None:
+            e.name = opts.app_name or bundle.peek(path).name
+            e.workspace_note = opts.workspace_note
         old, e.ipa_path = e.ipa_path, path
         e.version, e.source_url, e.version_date = v["version"], v["url"], v.get("date", "")
 
@@ -2194,14 +2229,14 @@ class App:
                 except OSError:
                     pass
         if later:
-            ready = self.sign_and_install(job, e.ipa_path, e.signing_options(), install.Reuse(), e, later=True)
+            ready = self.sign_and_install(job, e.ipa_path, opts, install.Reuse(), e, later=True)
             ready.after.append(drop_old)
             return ready
-        self.sign_and_install(job, e.ipa_path, e.signing_options(), install.Reuse(), e)
+        self.sign_and_install(job, e.ipa_path, opts, install.Reuse(), e)
         drop_old()
         return "%s is updated to %s." % (e.name, v["version"])
 
-    def update_all(self, expected=None):
+    def update_all(self, expected=None, signing_options=None):
         """Every update in one task: the device, the Apple ID and what Apple
         says for all of them are asked for once. On mobile data (S27) every
         app is downloaded and signed first, then all are installed."""
@@ -2210,6 +2245,17 @@ class App:
             raise TaskError("This version is no longer offered.")
         if not listed:
             return "No updates found."
+        options_by_id = {}
+        if signing_options is not None:
+            ids = {u["bundle_id"] for u in listed}
+            entries = {e.bundle_id: e for e in install.installed()}
+            if not isinstance(signing_options, dict) or set(signing_options) - ids:
+                raise TaskError("Invalid signing options.")
+            for bid, changes in signing_options.items():
+                entry = entries.get(bid)
+                if entry is None:
+                    raise TaskError("Invalid signing options.")
+                options_by_id[bid] = self.edited_signing_options(entry, changes)
         of, made = self.jobs()
         failed, readies = [], []
         for n, u in enumerate(listed):
@@ -2220,9 +2266,11 @@ class App:
                     raise TaskError("BariStore did not install this app.")
                 job = of(e)
                 if job.cellular:
-                    readies.append((u, job, self.update_one(job, u["bundle_id"], later=True, expected=u["offer"])))
+                    readies.append((u, job, self.update_one(job, u["bundle_id"], later=True, expected=u["offer"],
+                                                            signing_options=options_by_id.get(u["bundle_id"]))))
                 else:
-                    self.update_one(job, u["bundle_id"], expected=u["offer"])
+                    self.update_one(job, u["bundle_id"], expected=u["offer"],
+                                    signing_options=options_by_id.get(u["bundle_id"]))
             except Cancelled:
                 # What was signed and not installed is not updated: counted with the rest.
                 failed += ["%s: %s" % (x[0]["name"], CANCELLED) for x in readies]
@@ -2271,16 +2319,20 @@ class App:
         install.save_installed(entries)
         return os.path.isfile(e.ipa_path)
 
-    def sign_again(self, bundle_id):
+    def sign_again(self, bundle_id, signing_options=None):
         """Signs an app again from the IPA BariStore still has, with its
-        options, and installs it over itself: its data and App IDs stay."""
+        options; a changed Bundle ID is installed as a separate app."""
         e = next((x for x in install.installed() if x.bundle_id == bundle_id), None)
         if e is None:
             raise TaskError("BariStore did not install this app.")
         if not os.path.isfile(e.ipa_path):
             raise TaskError("BariStore no longer has this app's IPA. The change is kept for its next update.")
+        opts = self.edited_signing_options(e, signing_options)
+        if signing_options is not None:
+            e.name = opts.app_name or bundle.peek(e.ipa_path).name
+            e.workspace_note = opts.workspace_note
         job = self.jobs()[0](e)
-        done = self.resign(job, e)
+        done = self.resign(job, e, options=opts)
         return done + self.finish(job)
 
     # --- LiveContainer -------------------------------------------------------------------------

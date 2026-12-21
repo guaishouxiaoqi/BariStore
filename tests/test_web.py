@@ -97,13 +97,48 @@ class Web(unittest.TestCase):
             self.assertEqual(web.action(fake, request, self.web), {"ok": True, "message": "started"})
             self.assertEqual(calls.pop(), expected)
 
+    def test_update_and_resign_actions_forward_editable_signing_options(self):
+        calls = []
+
+        class FakeApp:
+            def spawn(self, title, request, job, renew=True):
+                job(self)
+                return True
+
+            def update_app(self, *args):
+                calls.append(("update_app", args))
+
+            def update_all(self, *args):
+                calls.append(("update_all", args))
+
+            def sign_again(self, *args):
+                calls.append(("sign_again", args))
+
+        fake = FakeApp()
+        options = {"app_name": "Renamed", "bundle_id": "com.example.changed", "use_cert_id": False,
+                   "workspace_note": "QA"}
+        requests = [
+            ({"action": "update_app", "bundle_id": "com.example.old", "offer": "offer", "name": "Old",
+              "signing_options": options}, ("update_app", ("com.example.old", "offer", options))),
+            ({"action": "update_all", "offers": {"com.example.old": "offer"}, "signing_options":
+              {"com.example.old": options}}, ("update_all", ({"com.example.old": "offer"},
+                                                               {"com.example.old": options}))),
+            ({"action": "sign_again", "bundle_id": "com.example.old", "name": "Old",
+              "signing_options": options}, ("sign_again", ("com.example.old", options))),
+        ]
+        for request, expected in requests:
+            self.assertEqual(web.action(fake, request, self.web), {"ok": True, "message": "started"})
+            self.assertEqual(calls.pop(), expected)
+
     def test_signing_option_labels_are_translated_in_every_language(self):
         keys = ("Use certificate's Bundle ID", "The original ID may be needed for notifications. The App Store copy cannot coexist.",
                 "Workspace note", "Custom app name",
                 "Choose a certificate with an exact App ID.", "Edit app name", "Edit Bundle ID",
                 "Only certificate signing uses this value; Apple ID signing ignores it.",
                 "The selected certificate profile must allow this Bundle ID.",
-                "Enter a valid Bundle ID, such as com.example.app.")
+                "Enter a valid Bundle ID, such as com.example.app.", "Install as a separate app?",
+                "Changing the Bundle ID installs a separate app; the current app and its data remain installed.",
+                "Invalid signing options.", "LiveContainer apps are managed separately.")
         for code in ("ar", "es", "fr", "ja", "pt", "ru", "tr", "zh", "zh-Hant"):
             with open(os.path.join(os.path.dirname(__file__), "..", "baristore", "lang", code + ".json"),
                       encoding="utf-8") as f:
