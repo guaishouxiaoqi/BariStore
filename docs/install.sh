@@ -1,6 +1,6 @@
 #!/bin/sh
 # BariStore for a-Shell and a-Shell mini (the user's fork):
-#   curl -fsSL https://raw.githubusercontent.com/guaishouxiaoqi/BariStore/custom-signing-options/docs/install.sh | sh
+#   curl -fsSL https://guaishouxiaoqi.github.io/BariStore/install.sh | sh
 # Puts BariStore in Documents/.baristore/app and the `baristore` command in
 # Documents/bin (a-Shell looks for commands there). Run it again to install
 # the newest build; `baristore update` does the same from BariStore.
@@ -21,7 +21,7 @@
 if [ "$TERM_PROGRAM" != "a-Shell" ]; then
   echo "BariStore now runs in a-Shell or a-Shell mini (free on the App Store)."
   echo "Open one of them and run this line there:"
-  echo "  curl -fsSL https://raw.githubusercontent.com/guaishouxiaoqi/BariStore/custom-signing-options/docs/install.sh | sh"
+  echo "  curl -fsSL https://guaishouxiaoqi.github.io/BariStore/install.sh | sh"
   echo "BariStore already on Open Minis or rootshell? It keeps working."
   echo "Its Options > Switch to a-Shell takes everything along: no setup again."
   exit 0

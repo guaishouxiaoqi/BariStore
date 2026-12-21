@@ -133,9 +133,11 @@ class Install(unittest.TestCase):
         self.assertEqual(os.listdir(self.docs), [])
         with open(os.path.join(ROOT, "docs", "install.sh")) as f:
             script = f.read()
+        with open(os.path.join(ROOT, "install.sh")) as f:
+            self.assertEqual(f.read(), script)
         r = subprocess.run(["sh", "-c", script], capture_output=True, env=self.env(TERM_PROGRAM="rootshell"),
                            cwd=self.docs, timeout=60)
-        self.assertIn("curl -fsSL https://raw.githubusercontent.com/guaishouxiaoqi/BariStore/custom-signing-options/docs/install.sh | sh",
+        self.assertIn("curl -fsSL https://guaishouxiaoqi.github.io/BariStore/install.sh | sh",
                       r.stdout.decode())
         self.assertEqual(os.listdir(self.docs), [])
 
