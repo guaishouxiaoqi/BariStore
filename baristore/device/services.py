@@ -15,6 +15,7 @@ from .tcp import TcpError
 LOCKDOWN = ("com.apple.mobile.lockdown.remote.trusted", "com.apple.mobile.lockdown.remote.untrusted")
 AFC = ("com.apple.afc.shim.remote",)
 INSTALL = ("com.apple.mobile.installation_proxy.shim.remote",)
+APP_STORE_SIGNER_IDENTITY = "Apple iPhone OS Application Signing"
 HOUSE_ARREST = ("com.apple.mobile.house_arrest.shim.remote",)
 MISAGENT = ("com.apple.misagent.shim.remote",)
 HEARTBEAT = ("com.apple.mobile.heartbeat.shim.remote",)

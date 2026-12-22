@@ -64,31 +64,48 @@ class Options:
     (an app installed before 1.3.4 has an App ID for each); keep_id: signed
     with a certificate, the app keeps its own identifier, so the
     notifications sent to it reach it (issue 57; an app installed before
-    keeps the identifier it has)."""
+    keeps the identifier it has); use_cert_id: use a certificate profile's
+    exact App ID as the main bundle identifier (mutually exclusive with
+    keep_id); bundle_id: an optional main Bundle ID used only when signing
+    with a certificate; app_name: the app's display name; workspace_note: a
+    note kept only in BariStore's local app record."""
 
     def __init__(self, remove_extensions=False, increased_memory=False, icon="", copy="", main_profile=False,
-                 keep_id=False, rename="", effects=None):
+                 keep_id=False, rename="", effects=None, use_cert_id=False, app_name="", workspace_note="",
+                 bundle_id=""):
         self.remove_extensions, self.increased_memory, self.icon = remove_extensions, increased_memory, icon
         self.rename = clean_name(rename)
         self.effects = dict(effects) if isinstance(effects, dict) else {}
         self.copy = copy if copy in LIVECONTAINER_COPIES else ""
-        self.main_profile, self.keep_id = main_profile, keep_id
+        self.main_profile = main_profile
+        clean = lambda value, limit: "".join(c for c in value if c.isprintable()).strip()[:limit] \
+            if isinstance(value, str) else ""
+        self.bundle_id = clean(bundle_id, 255)
+        self.use_cert_id = use_cert_id is True and not self.bundle_id
+        self.keep_id = keep_id is True and not self.use_cert_id and not self.bundle_id
+        self.app_name, self.workspace_note = clean(app_name, 80), clean(workspace_note, 160)
 
     def json(self):
         return {"remove_extensions": self.remove_extensions, "increased_memory": self.increased_memory,
-                "icon": self.icon, "copy": self.copy, "main_profile": self.main_profile, "keep_id": self.keep_id, "rename": self.rename, **({"effects": self.effects} if self.effects else {})}
+                "icon": self.icon, "copy": self.copy, "main_profile": self.main_profile, "keep_id": self.keep_id,
+                "rename": self.rename, **({"effects": self.effects} if self.effects else {}),
+                "use_cert_id": self.use_cert_id, "app_name": self.app_name, "workspace_note": self.workspace_note,
+                "bundle_id": self.bundle_id}
 
     @classmethod
     def of(cls, d):
         d = d if isinstance(d, dict) else {}
         text = lambda k: d.get(k) if isinstance(d.get(k), str) else ""
         return cls(d.get("remove_extensions") is True, d.get("increased_memory") is True, text("icon"), text("copy"),
-                   d.get("main_profile") is True, d.get("keep_id") is True, text("rename"), d.get("effects"))
+                   d.get("main_profile") is True, d.get("keep_id") is True, text("rename"), d.get("effects"),
+                   use_cert_id=d.get("use_cert_id") is True, app_name=text("app_name"),
+                   workspace_note=text("workspace_note"), bundle_id=text("bundle_id"))
 
 
 # Installed: what BariStore keeps of an app it installed (installed.json).
 FIELDS = {"bundle_id": "", "original_id": "", "name": "", "version": "", "source_url": "", "ipa_path": "",
           "team": "", "expires": 0, "installed_at": 0, "icon_url": "", "ids": {}, "increased_memory": False,
+          "workspace_note": "",
           "kind": "", "cert_serial": "", "store_key": "", "origin": "", "channel": "", "custom_icon": "",
           "lc_cert": "", "jit_requests": [], "jit_read": False, "version_date": "", "ipa_version": "",
           "ipa_build": "", "ipa_id": "", "profile_groups": {}}
@@ -108,9 +125,9 @@ class Installed:
     the IPA it was signed from says (CFBundleShortVersionString,
     CFBundleVersion), written at every signing: a refresh never changes them
     (issue 56);
-    jit_requests: the kinds of JIT request found in its code when it was
-    signed (codesign.jit_requests), or since (`jit_read`: whether its code
-    was read; apps 1.3.2 and older signed were not)."""
+        jit_requests: the kinds of JIT request found in its code when it was
+        signed (codesign.jit_requests), or since (`jit_read`: whether its code
+        was read; apps 1.3.2 and older signed were not)."""
 
     def __init__(self, **kw):
         for k, default in FIELDS.items():
@@ -144,7 +161,8 @@ class Installed:
         refresh): its own, and Increased Memory Limit kept once it has it."""
         o = self.options
         return Options(o.remove_extensions, o.increased_memory or self.increased_memory, o.icon, o.copy,
-                       o.main_profile, o.keep_id, o.rename, o.effects)
+                       o.main_profile, o.keep_id, o.rename, o.effects, use_cert_id=o.use_cert_id,
+                       app_name=o.app_name, workspace_note=o.workspace_note, bundle_id=o.bundle_id)
 
 
 def custom_identifier(typed, team):
@@ -527,6 +545,8 @@ def read_ipa(ipa_path, opts, team, status, progress):
         modules.apply_resources(ipa, main, opts)
     if opts.rename:
         bundle.rename_app(ipa, main, opts.rename)
+    if opts.app_name:
+        ipa.rename_app(main, opts.app_name)
     if opts.icon:
         picture = icons.custom_icon(opts.icon)
         if picture is None:

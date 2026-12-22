@@ -34,6 +34,10 @@
 .dhead { display: flex; gap: 16px; padding: 4px 20px 0; }
 .dhead .col { display: flex; flex-direction: column; gap: 3px; flex: 1; min-width: 0; padding: 2px 0; }
 .dhead h1 { overflow-wrap: anywhere; font-size: 23px; font-weight: 760; letter-spacing: -.02em; line-height: 1.15; margin: 0; }
+.dhead.ins .title-line { display: flex; align-items: center; justify-content: center; gap: 4px; min-width: 0; }
+.dhead.ins .title-line h1 { min-width: 0; }
+.dhead.ins .editopt { flex: none; width: 30px; height: 30px; padding: 6px; border-radius: 50%; background: transparent; color: var(--muted); }
+.dhead.ins .editopt svg.i { width: 18px; height: 18px; }
 .dhead .sub { color: var(--muted); font-size: 15px; }
 .dhead .subrow { display: flex; align-items: center; justify-content: center; gap: 6px; min-width: 0; }
 .dhead .subrow .chip { flex: none; padding-inline: 8px; }

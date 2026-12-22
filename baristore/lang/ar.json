@@ -108,7 +108,7 @@
  "{0} of {1} left": "المتبقي {0} من {1}",
  "Custom App ID": "App ID مخصص",
  "One you type or a random one": "تكتبه أنت أو عشوائي",
- "Installs as {0}: an App ID belongs to one developer everywhere, so your team is added. Apple sees this, not the app's name.": "يُثبَّت باسم {0}: ينتمي App ID إلى مطور واحد في كل مكان، لذا يُضاف فريقك. هذا ما تراه Apple، لا اسم التطبيق.",
+ "Installs as {0}: this custom App ID is also the Bundle ID. The team ID is included.": "يُثبَّت باسم {0}: App ID المخصص هو أيضًا Bundle ID. يتضمن معرّف الفريق.",
  "Letters, digits, '-' and dots, such as com.example.app.": "أحرف وأرقام و«-» ونقاط، مثل com.example.app.",
  "Counting the app's extensions…": "جارٍ عدّ امتدادات التطبيق…",
  "BariStore could not count the app's extensions before downloading it; {0}.": "تعذّر على BariStore عدّ امتدادات التطبيق قبل تنزيله؛ {0}.",
@@ -325,6 +325,10 @@
  "Keep it": "الاحتفاظ به",
  "Write what happened first.": "اكتب ما حدث أولًا.",
  "Write your request first.": "اكتب طلبك أولًا.",
+ "Use certificate's Bundle ID": "استخدام Bundle ID الخاص بالشهادة",
+ "Workspace note": "ملاحظة مساحة العمل",
+ "Custom app name": "اسم تطبيق مخصص",
+ "Choose a certificate with an exact App ID.": "اختر شهادة لها App ID دقيق.",
  "{0} app": {
   "zero": "{0} تطبيق",
   "one": "تطبيق واحد",
@@ -1144,5 +1148,14 @@
  "Sign in to download this app.": "سجّل الدخول لتنزيل هذا التطبيق.",
  "Private downloads cannot be shared.": "لا يمكن مشاركة التنزيلات الخاصة.",
  "App resources": "موارد التطبيق",
- "Disconnect provider": "قطع الاتصال بالمزود"
+ "Disconnect provider": "قطع الاتصال بالمزود",
+"Install as a separate app?": "التثبيت كتطبيق منفصل؟",
+ "Changing the Bundle ID installs a separate app; the current app and its data remain installed.": "يؤدي تغيير Bundle ID إلى تثبيت تطبيق منفصل؛ وسيظل التطبيق الحالي وبياناته مثبتين.",
+ "Invalid signing options.": "خيارات التوقيع غير صالحة.",
+ "LiveContainer apps are managed separately.": "تتم إدارة تطبيقات LiveContainer بشكل منفصل.",
+ "Edit app name": "تعديل اسم التطبيق",
+ "Edit Bundle ID": "تعديل Bundle ID",
+ "Only certificate signing uses this value; Apple ID signing ignores it.": "تُستخدم هذه القيمة لتوقيع الشهادة فقط؛ أما التوقيع باستخدام Apple ID فيتجاهلها.",
+ "The selected certificate profile must allow this Bundle ID.": "يجب أن يسمح ملف تعريف الشهادة المحدد باستخدام Bundle ID هذا.",
+ "Enter a valid Bundle ID, such as com.example.app.": "أدخل Bundle ID صالحًا، مثل com.example.app."
 }

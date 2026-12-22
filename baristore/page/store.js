@@ -152,12 +152,12 @@ function searched(q) {
 
 // ---------------------------------------------------------------- an app's page
 /** reuse_id: the App ID choice the user tapped (null: the first one, see idChoices); custom_id: one typed for
- *  Custom App ID; icon: a picture BariStore keeps for the app's icon ("": the app's own), icon_url to show it;
- *  main_profile: Use main profile (its extensions on the app's App ID and profile). */
+ *  Apple ID signing; bundle_id: a Bundle ID override used only with a certificate; icon: a picture BariStore keeps
+ *  for the app's icon ("": the app's own), icon_url to show it; main_profile: Use main profile. */
 function freshOpts() {
   return { remove_extensions: !!S.settings.remove_extensions, increased_memory: !!S.settings.increased_memory,
            main_profile: mainProfileOn(), keep_id: S.settings.keep_id !== false, reuse_id: null, reuse_extensions: false,
-           custom_id: "", icon: "",
+           custom_id: "", bundle_id: "", app_name: "", workspace_note: "", use_cert_id: false, icon: "",
            icon_url: "" };
 }
 /** The app of an install page: a store app, or an added IPA. */
@@ -180,6 +180,9 @@ function copyDefaults(app, p) {
   o.increased_memory = !!(copy.options.increased_memory || copy.increased_memory);
   o.remove_extensions = !!copy.options.remove_extensions;
   o.main_profile = !!copy.options.main_profile;
+  o.app_name = copy.options.app_name || "";
+  o.workspace_note = copy.workspace_note || copy.options.workspace_note || "";
+  o.bundle_id = copy.options.bundle_id || "";
   o.icon = copy.options.icon || "";
   o.icon_url = o.icon ? "custom:" + o.icon : "";
 }
@@ -301,7 +304,7 @@ function customId(typed) {
 }
 function customIdNote(typed) {
   const full = customId(typed);
-  return full ? t("Installs as {0}: an App ID belongs to one developer everywhere, so your team is added. Apple sees this, not the app's name.", full)
+  return full ? t("Installs as {0}: this custom App ID is also the Bundle ID. The team ID is included.", full)
     : t("Letters, digits, '-' and dots, such as com.example.app.");
 }
 function typedId(value) { cur().opts.custom_id = value; $("#customnote").textContent = customIdNote(value); }
@@ -376,7 +379,7 @@ function advancedHtml(app, p) {
         o.increased_memory, !S.setup.signed_in && !S.setup.enterprise.some(c=>c.memory && c.expires*1000>Date.now()) && !o.increased_memory, sq("cpu",COLOURS.orange))}
       ${!S.setup.enterprise.length ? "" : toggleRow("opt:keep_id", t("Keep original ID"),
         t("The original ID may be needed for notifications. The App Store copy cannot coexist."),
-        o.keep_id, false, sq("bell", COLOURS.red))}
+        o.keep_id && !o.bundle_id && !o.use_cert_id, !!o.bundle_id || o.use_cert_id, sq("bell", COLOURS.red))}
       <div class="li">${iconHtml(shown, "i30")}<div class="grow"><div>${t("App icon")}</div>
         <div class="muted small">${o.icon ? t("Your picture") : t("The app's own")}</div></div>
         ${o.icon ? `<button class="get" onclick="const o = cur().opts; o.icon = ''; o.icon_url = ''; render()">${t("Reset")}</button>` : ""}
@@ -390,6 +393,11 @@ function advancedSummary(app, p) {
   if (S.setup.signed_in) parts.push(idChoice(app, p.opts).title);
   if (p.opts.remove_extensions) parts.push(t("Remove extensions"));
   if (p.opts.increased_memory) parts.push(t("Increased Memory Limit"));
+  if (p.opts.keep_id && !p.opts.use_cert_id && !p.opts.bundle_id) parts.push(t("Keep original ID"));
+  if (p.opts.use_cert_id) parts.push(t("Use certificate's Bundle ID"));
+  if (p.opts.bundle_id) parts.push(t("Edit Bundle ID"));
+  if (p.opts.app_name) parts.push(t("Custom app name"));
+  if (p.opts.workspace_note) parts.push(t("Workspace note"));
   if (p.opts.icon) parts.push(t("Your picture"));
   return parts.join(" · ");
 }
@@ -475,11 +483,93 @@ function installHead(app, p, { title, sub, version, lc }) {
   const label = installLabel(app, version, p.opts);
   const lcApp = catalogApp("com.kdt.livecontainer");
   const lcLink = hasLiveContainer(app), targets = moduleTargets(app);
-  return `<div class="dhead ins${lcLink || targets.length ? "" : " solo"}" id="dhead">${iconHtml(app, "i140")}<div class="col"><h1 dir="auto">${esc(title)}</h1>
+  return `<div class="dhead ins${lcLink || targets.length ? "" : " solo"}" id="dhead">${iconHtml(app, "i140")}<div class="col"><div class="title-line"><h1 dir="auto">${esc(p.opts.app_name || title)}</h1>
+      <button class="circ editopt" aria-label="${esc(t("Options"))}" title="${esc(t("Options"))}" onclick="openInstallEditMenu(this)">${ic("edit")}</button></div>
       <div class="subrow"><span class="sub ell" dir="auto">${esc(sub)}</span></div>
       <div class="acts"><button class="btn dl" onclick="${p.kind === "app" ? "install()" : "installLocal()"}">${ic("dl")}<span class="ell">${label}</span></button>
         ${targets.length ? moduleInstallButton(targets, lcLink) : lcLink ? `<button class="lclink" onclick="${lc}">${lcApp ? iconHtml(lcApp, "i20") : ic("box")}<span class="ell">${t("Install to LiveContainer")}</span></button>` : ""}
       </div></div></div>`;
+}
+function focusEditor(id) {
+  setTimeout(() => { const input = $("#" + id); input?.focus(); input?.select(); }, 60);
+}
+function currentInstallName(p) {
+  if (p.opts.app_name) return p.opts.app_name;
+  if (p.current_name) return p.current_name;
+  if (p.kind === "local") return p.ipa.name || "";
+  const app = appOf(p.key);
+  return app?.versions[p.v]?.app_name || app?.name || "";
+}
+function installBundleId(p) {
+  const o = p.opts, app = pageApp(p);
+  if (o.bundle_id) return o.bundle_id;
+  if (o.use_cert_id) return p.certificateAppId || S.setup.enterprise.find((c) => c.app_id && !c.app_id.endsWith("*"))?.app_id || app?.bundle_id || "";
+  if (p.restore_bundle_id) return p.restore_bundle_id;
+  return app?.bundle_id || "";
+}
+function editAppName(p) {
+  let value = currentInstallName(p);
+  ask({ title: "Edit app name", ok: "OK",
+    html: () => `<input class="field" id="edit-app-name" maxlength="80" dir="auto" autocomplete="off" value="${esc(value)}" onkeydown="if(event.key==='Enter')confirmed()">`,
+    check: () => { value = $("#edit-app-name")?.value || ""; return true; },
+    run: () => { p.opts.app_name = value.trim().slice(0, 80); p.changed ||= {}; p.changed.app_name = true; render(); } });
+  focusEditor("edit-app-name");
+}
+function editBundleId(p) {
+  let value = installBundleId(p);
+  ask({ title: "Edit Bundle ID", ok: "OK",
+    html: () => `<input class="field" id="edit-bundle-id" maxlength="155" dir="ltr" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="off" value="${esc(value)}" onkeydown="if(event.key==='Enter')confirmed()">
+      <p>${t("Only certificate signing uses this value; Apple ID signing ignores it.")}</p><p>${t("The selected certificate profile must allow this Bundle ID.")}</p>`,
+    check: () => {
+      value = $("#edit-bundle-id")?.value.trim() || "";
+      const parts = value.split("."), valid = value.length <= 155 && parts.length > 1 && parts.every((part) =>
+        part && [...part].every((c) => /[A-Za-z0-9-]/.test(c)));
+      if (!valid) { toast(t("Enter a valid Bundle ID, such as com.example.app."), true); return false; }
+      return true;
+    },
+    run: () => { p.opts.bundle_id = value; p.opts.use_cert_id = false; p.changed ||= {}; p.changed.bundle_id = true; p.changed.use_cert_id = true; render(); },
+    other: { label: t("Reset"), run: () => { p.opts.bundle_id = ""; p.opts.use_cert_id = false; p.changed ||= {}; p.changed.bundle_id = true; p.changed.use_cert_id = true; render(); } } });
+  focusEditor("edit-bundle-id");
+}
+function editWorkspaceNote(p) {
+  let value = p.opts.workspace_note || "";
+  ask({ title: "Workspace note", ok: "OK",
+    html: () => `<input class="field" id="edit-workspace-note" maxlength="160" dir="auto" autocomplete="off" value="${esc(value)}" onkeydown="if(event.key==='Enter')confirmed()">`,
+    check: () => { value = $("#edit-workspace-note")?.value || ""; return true; },
+    run: () => { p.opts.workspace_note = value.trim().slice(0, 160); p.changed ||= {}; p.changed.workspace_note = true; render(); } });
+  focusEditor("edit-workspace-note");
+}
+function useCertificateBundleId(p) {
+  const cert = p.signer ? S.setup.enterprise.find((c) => c.serial === p.signer) :
+    S.setup.enterprise.find((c) => c.app_id && !c.app_id.endsWith("*"));
+  if (!cert?.app_id || cert.app_id.endsWith("*")) {
+    toast(t("Choose a certificate with an exact App ID."), true);
+    return;
+  }
+  p.opts.use_cert_id = true;
+  p.opts.bundle_id = "";
+  p.certificateAppId = cert.app_id;
+  p.changed ||= {};
+  p.changed.use_cert_id = true;
+  p.changed.bundle_id = true;
+  render();
+}
+function openInstallEditMenu(button, target) {
+  const p = target || cur();
+  const items = [
+    { id: "name", label: t("Edit app name"), icon: "edit" },
+    ...(p.allowBundleId === false ? [] : [
+      { id: "bundle", label: t("Edit Bundle ID"), icon: "idc" },
+      { id: "cert", label: t("Use certificate's Bundle ID"), icon: "cert" },
+    ]),
+    { id: "note", label: t("Workspace note"), icon: "edit" },
+  ];
+  openActionMenu(button, items, (id) => {
+    if (id === "name") editAppName(p);
+    else if (id === "bundle") editBundleId(p);
+    else if (id === "cert") useCertificateBundleId(p);
+    else if (id === "note") editWorkspaceNote(p);
+  });
 }
 /** The bar's middle once the head is scrolled away: the icon and Install. */
 function installBar(app, p, version) {
@@ -530,17 +620,31 @@ function installOpts(app, p) {
     return null;
   }
   return { rename: o.rename || "", processors: installSelection(p), remove_extensions: o.remove_extensions, increased_memory: o.increased_memory, icon: o.icon,
-           main_profile: !!o.main_profile && !o.remove_extensions, keep_id: !!o.keep_id,
+           main_profile: !!o.main_profile && !o.remove_extensions,
+           keep_id: !!o.keep_id && !o.use_cert_id && !o.bundle_id,
+           use_cert_id: !!o.use_cert_id, bundle_id: o.bundle_id, app_name: o.app_name, workspace_note: o.workspace_note,
            reuse_id: c?.custom ? "" : c?.id || "", custom_id: c?.custom ? o.custom_id.trim() : "",
            reuse_extensions: !!(o.reuse_extensions && extensionsToo(c, p)?.ok) };
+}
+function signerOptions(opts, signer) {
+  return S.setup.enterprise.some((c) => c.serial === signer) ? opts : { ...opts, use_cert_id: false, bundle_id: "" };
+}
+function exactCertificate(signer) {
+  const cert = S.setup.enterprise.find((c) => c.serial === signer);
+  return !!cert?.app_id && !cert.app_id.endsWith("*");
 }
 function install() {
   const p = cur(), a = appOf(p.key), o = a && installOpts(a, p);
   if (!o) return;
   const { offer, v: version } = p;
   reviewInstall(a, o, async (signer) => {
+    const signed = signerOptions(o, signer);
+    if (signed.use_cert_id && !exactCertificate(signer)) {
+      toast(t("Choose a certificate with an exact App ID."), true);
+      return;
+    }
     haptic();
-    const r = await act("install", { key: a.key, version, offer, name: a.name, signer, ...o });
+    const r = await act("install", { key: a.key, version, offer, name: a.name, signer, ...signed });
     if (!r.ok) toast(r.message, true);
   });
 }
@@ -673,7 +777,7 @@ OPEN.local = (p) => {
 VIEWS.local = (p) => {
   const ipa = p.ipa, app = { name: ipa.name, icon_url: ipa.icon_url, bundle_id: ipa.bundle_id };
   const info = p.info;
-  return installBar(app, p, ipa.version) + installHead({ ...ipa, ...app }, p, { title: ipa.name, sub: ipa.bundle_id, version: ipa.version, lc: "installLocalToLc()" })
+  return installBar(app, p, ipa.version) + installHead({ ...ipa, ...app }, p, { title: ipa.name, sub: installBundleId(p), version: ipa.version, lc: "installLocalToLc()" })
     + `<div class="facts">${versionFact(ipa.version || "—")}${factBox(t("Size"), Math.round(ipa.size / 1e6) + " MB")}
       ${factBox(t("Extensions"), info?.extensions ? String(info.extensions) : t("None"))}</div>`
     + advanced(ipa, p);
@@ -682,9 +786,14 @@ function installLocal() {
   const p = cur(), ipa = p.ipa, o = installOpts(ipa, p);
   if (!o) return;
   reviewInstall(ipa, o, async (signer) => {
+    const signed = signerOptions(o, signer);
+    if (signed.use_cert_id && !exactCertificate(signer)) {
+      toast(t("Choose a certificate with an exact App ID."), true);
+      return;
+    }
     haptic();
     taskIpa = { name: ipa.name, icon_url: ipa.icon_url, action: "install_local" };
-    const r = await act("install_local", { path: ipa.path, name: ipa.name, url: ipa.url || "", signer, ...o });
+    const r = await act("install_local", { path: ipa.path, name: ipa.name, url: ipa.url || "", signer, ...signed });
     if (!r.ok) toast(r.message, true);
   });
 }

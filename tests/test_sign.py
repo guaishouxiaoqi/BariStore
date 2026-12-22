@@ -121,6 +121,31 @@ class Bundles(unittest.TestCase):
     def setUpClass(cls):
         cls.id, _, _ = identity()
 
+    def test_rename_app_updates_localized_display_names(self):
+        d = scratch("rename-localized")
+        src = os.path.join(d, "in.ipa")
+        text = ('/* "CFBundleDisplayName" = "Do not touch"; */\n'
+                '"CFBundleName" = "Old name";\nCFBundleDisplayName = "Old name";\n').encode()
+        make_ipa(src, [
+            ("Payload/A.app/Info.plist", info("com.a", "A", {"CFBundleName": "Old", "CFBundleDisplayName": "Old"}), 0o644),
+            ("Payload/A.app/A", macho(0x8000), 0o755),
+            ("Payload/A.app/en.lproj/InfoPlist.strings", plistlib.dumps({"CFBundleName": "Old en",
+                                                                          "CFBundleDisplayName": "Old en"},
+                                                                         fmt=plistlib.FMT_BINARY), 0o644),
+            ("Payload/A.app/fr.lproj/InfoPlist.strings", text, 0o644),
+        ])
+        ipa = bundle.Ipa(src)
+        app = ipa.main_app()
+        ipa.rename_app(app, 'Build "QA"')
+        self.assertEqual((app.name, app.info["CFBundleName"], app.info["CFBundleDisplayName"]),
+                         ('Build "QA"', 'Build "QA"', 'Build "QA"'))
+        binary = plistlib.loads(ipa.files["Payload/A.app/en.lproj/InfoPlist.strings"].data)
+        self.assertEqual((binary["CFBundleName"], binary["CFBundleDisplayName"]), ('Build "QA"', 'Build "QA"'))
+        localized = ipa.files["Payload/A.app/fr.lproj/InfoPlist.strings"].data.decode()
+        self.assertIn('"CFBundleName" = "Build \\\"QA\\\"";', localized)
+        self.assertIn('CFBundleDisplayName = "Build \\\"QA\\\"";', localized)
+        self.assertIn('/* "CFBundleDisplayName" = "Do not touch"; */', localized)
+
     def test_signs_and_packs_an_app(self):
         """An app with a framework, loose dylibs (one fat) and a resource,
         signed (thin binaries straight from the archive into the signed IPA),

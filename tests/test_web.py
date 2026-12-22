@@ -59,6 +59,92 @@ class Web(unittest.TestCase):
                                headers={"Content-Type": "application/json"})
         return json.loads(data)
 
+    def test_device_install_options_are_parsed_without_changing_livecontainer_routes(self):
+        options = web._options({"app_name": "Renamed", "workspace_note": "QA build", "use_cert_id": True,
+                                "keep_id": True, "bundle_id": "com.example.custom"})
+        self.assertEqual((options.app_name, options.workspace_note, options.bundle_id, options.use_cert_id,
+                          options.keep_id),
+                         ("Renamed", "QA build", "com.example.custom", False, False))
+        from baristore import install
+        self.assertFalse(install.Options.of({"use_cert_id": True, "keep_id": True}).keep_id)
+        record = install.Installed(bundle_id="com.example.custom", options=options)
+        self.assertEqual(install.Options.of(record.json()["options"]).bundle_id, "com.example.custom")
+        self.assertEqual(record.signing_options().bundle_id, "com.example.custom")
+
+    def test_livecontainer_routes_ignore_device_signing_options(self):
+        calls = []
+
+        class FakeApp:
+            def spawn(self, title, request, job, renew=True):
+                job(self)
+                return True
+
+            def lc_install(self, *args):
+                calls.append(("lc_install", args))
+
+            def lc_install_local(self, *args):
+                calls.append(("lc_install_local", args))
+
+        fake = FakeApp()
+        for request, expected in (
+                ({"action": "lc_install", "key": "app.key", "version": 2, "offer": "offer", "name": "App",
+                  "app_name": "Renamed", "workspace_note": "internal", "use_cert_id": True,
+                  "bundle_id": "com.example.custom"},
+                 ("lc_install", ("app.key", 2, "offer"))),
+                ({"action": "lc_install_local", "path": "/tmp/app.ipa", "name": "App", "app_name": "Renamed",
+                  "workspace_note": "internal", "use_cert_id": True, "bundle_id": "com.example.custom"},
+                 ("lc_install_local", ("/tmp/app.ipa",)))):
+            self.assertEqual(web.action(fake, request, self.web), {"ok": True, "message": "started"})
+            self.assertEqual(calls.pop(), expected)
+
+    def test_update_and_resign_actions_forward_editable_signing_options(self):
+        calls = []
+
+        class FakeApp:
+            def spawn(self, title, request, job, renew=True):
+                job(self)
+                return True
+
+            def update_app(self, *args):
+                calls.append(("update_app", args))
+
+            def update_all(self, *args):
+                calls.append(("update_all", args))
+
+            def sign_again(self, *args):
+                calls.append(("sign_again", args))
+
+        fake = FakeApp()
+        options = {"app_name": "Renamed", "bundle_id": "com.example.changed", "use_cert_id": False,
+                   "workspace_note": "QA"}
+        requests = [
+            ({"action": "update_app", "bundle_id": "com.example.old", "offer": "offer", "name": "Old",
+              "signing_options": options}, ("update_app", ("com.example.old", "offer", options))),
+            ({"action": "update_all", "offers": {"com.example.old": "offer"}, "signing_options":
+              {"com.example.old": options}}, ("update_all", ({"com.example.old": "offer"},
+                                                               {"com.example.old": options}))),
+            ({"action": "sign_again", "bundle_id": "com.example.old", "name": "Old",
+              "signing_options": options}, ("sign_again", ("com.example.old", options))),
+        ]
+        for request, expected in requests:
+            self.assertEqual(web.action(fake, request, self.web), {"ok": True, "message": "started"})
+            self.assertEqual(calls.pop(), expected)
+
+    def test_signing_option_labels_are_translated_in_every_language(self):
+        keys = ("Use certificate's Bundle ID", "The original ID may be needed for notifications. The App Store copy cannot coexist.",
+                "Workspace note", "Custom app name",
+                "Choose a certificate with an exact App ID.", "Edit app name", "Edit Bundle ID",
+                "Only certificate signing uses this value; Apple ID signing ignores it.",
+                "The selected certificate profile must allow this Bundle ID.",
+                "Enter a valid Bundle ID, such as com.example.app.", "Install as a separate app?",
+                "Changing the Bundle ID installs a separate app; the current app and its data remain installed.",
+                "Invalid signing options.", "LiveContainer apps are managed separately.")
+        for code in ("ar", "es", "fr", "ja", "pt", "ru", "tr", "zh", "zh-Hant"):
+            with open(os.path.join(os.path.dirname(__file__), "..", "baristore", "lang", code + ".json"),
+                      encoding="utf-8") as f:
+                catalog = json.load(f)
+            self.assertFalse([key for key in keys if not catalog.get(key)], code)
+
     def test_the_log_keeps_to_what_changes_something(self):
         said = []
         real, web.log = web.log, said.append

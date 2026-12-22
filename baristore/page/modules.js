@@ -412,7 +412,7 @@ function moduleUpdateRows(){
 async function updateEverything(){
   haptic();
   if(moduleUpdates().some(r=>r.auto))await moduleCall("update_all");
-  if(S.updates?.length)actShown("update_all",{offers:Object.fromEntries(S.updates.map(u=>[u.bundle_id,u.offer]))});
+  if(S.updates?.length)await updateAll();
 }
 let supportList=null;
 OPEN.donate=async p=>{

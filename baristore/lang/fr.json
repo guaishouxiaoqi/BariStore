@@ -108,7 +108,7 @@
  "{0} of {1} left": "{0}/{1} restants",
  "Custom App ID": "App ID personnalisé",
  "One you type or a random one": "Un que vous tapez ou un aléatoire",
- "Installs as {0}: an App ID belongs to one developer everywhere, so your team is added. Apple sees this, not the app's name.": "S’installe sous {0} : un App ID appartient à un seul développeur partout, votre équipe est donc ajoutée. Apple voit ceci, pas le nom de l’app.",
+ "Installs as {0}: this custom App ID is also the Bundle ID. The team ID is included.": "S’installe sous {0} : cet App ID personnalisé est aussi le Bundle ID. L’identifiant de l’équipe est inclus.",
  "Letters, digits, '-' and dots, such as com.example.app.": "Lettres, chiffres, « - » et points, comme com.example.app.",
  "Counting the app's extensions…": "Comptage des extensions de l’app…",
  "BariStore could not count the app's extensions before downloading it; {0}.": "BariStore n’a pas pu compter les extensions de l’app avant de la télécharger ; {0}.",
@@ -325,6 +325,10 @@
  "Keep it": "Garder",
  "Write what happened first.": "Décrivez d’abord ce qui s’est passé.",
  "Write your request first.": "Écrivez d’abord votre demande.",
+ "Use certificate's Bundle ID": "Utiliser le Bundle ID du certificat",
+ "Workspace note": "Note de l’espace de travail",
+ "Custom app name": "Nom personnalisé de l’app",
+ "Choose a certificate with an exact App ID.": "Choisissez un certificat avec un App ID exact.",
  "{0} app": {
   "one": "{0} app",
   "other": "{0} apps"
@@ -1100,5 +1104,14 @@
  "Sign in to download this app.": "Connectez-vous pour télécharger cette app.",
  "Private downloads cannot be shared.": "Les téléchargements privés ne peuvent pas être partagés.",
  "App resources": "Ressources de l’app",
- "Disconnect provider": "Déconnecter le fournisseur"
+ "Disconnect provider": "Déconnecter le fournisseur",
+"Install as a separate app?": "Installer comme app distincte ?",
+ "Changing the Bundle ID installs a separate app; the current app and its data remain installed.": "Changer le Bundle ID installe une app distincte ; l’app actuelle et ses données restent installées.",
+ "Invalid signing options.": "Options de signature invalides.",
+ "LiveContainer apps are managed separately.": "Les apps LiveContainer sont gérées séparément.",
+ "Edit app name": "Modifier le nom de l’app",
+ "Edit Bundle ID": "Modifier le Bundle ID",
+ "Only certificate signing uses this value; Apple ID signing ignores it.": "Seule la signature par certificat utilise cette valeur ; la signature avec Apple ID l’ignore.",
+ "The selected certificate profile must allow this Bundle ID.": "Le profil de certificat sélectionné doit autoriser ce Bundle ID.",
+ "Enter a valid Bundle ID, such as com.example.app.": "Saisissez un Bundle ID valide, par exemple com.example.app."
 }

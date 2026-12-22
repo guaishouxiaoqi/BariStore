@@ -278,13 +278,54 @@ class Certificates(unittest.TestCase):
             "application-identifier": "ENTTEAM123.com.example.*"}), UDID)
         self.assertEqual(self.sign(ent, keep).main_id, "com.example.com.a.ENTTEAM123")
 
+    def test_certificate_bundle_id_requires_an_exact_profile(self):
+        exact = enterprise.save(self.p12, "secret", profile(self.cert, Entitlements={
+            "application-identifier": "ENTTEAM123.com.example.fixed"}), UDID)
+        src = app_ipa("com.a", "A")
+        prepared = enterprise.prepare_and_sign(exact, src, install.Options(use_cert_id=True), None,
+                                               lambda s: None, lambda s, p: None)
+        self.assertEqual(prepared.main_id, "com.example.fixed")
+        custom = enterprise.prepare_and_sign(exact, src, install.Options(bundle_id="com.example.fixed"), None,
+                                             lambda s: None, lambda s, p: None)
+        self.assertEqual(custom.main_id, "com.example.fixed")
+        with self.assertRaisesRegex(install.InstallError, "valid Bundle ID"):
+            enterprise.prepare_and_sign(exact, src, install.Options(bundle_id="com..invalid"), None,
+                                         lambda s: None, lambda s, p: None)
+        with self.assertRaisesRegex(install.InstallError, "must allow this Bundle ID"):
+            enterprise.prepare_and_sign(exact, src, install.Options(bundle_id="com.example.other"), None,
+                                         lambda s: None, lambda s, p: None)
+
+        enterprise.forget()
+        wildcard = enterprise.save(self.p12, "secret", profile(self.cert, Entitlements={
+            "application-identifier": "ENTTEAM123.com.example.*"}), UDID)
+        custom = enterprise.prepare_and_sign(wildcard, src, install.Options(bundle_id="com.example.custom"), None,
+                                             lambda s: None, lambda s, p: None)
+        self.assertEqual(custom.main_id, "com.example.custom")
+        with self.assertRaisesRegex(install.InstallError, "must allow this Bundle ID"):
+            enterprise.prepare_and_sign(wildcard, src, install.Options(bundle_id="org.example.custom"), None,
+                                         lambda s: None, lambda s, p: None)
+        with self.assertRaisesRegex(install.InstallError, "exact App ID"):
+            enterprise.prepare_and_sign(wildcard, src, install.Options(use_cert_id=True), None,
+                                        lambda s: None, lambda s, p: None)
+
+        store = app_mod.App()
+        apple = app_mod.Job(None, None, None, UDID, "device")
+        entry = install.Installed(original_id="com.a", name="A", version="1", ipa_path=src)
+        prepared_options = []
+        store._prepare = lambda job, ipa, opts, reuse, entry, new: prepared_options.append(opts) or "ready"
+        store._put = lambda job, ready: "installed"
+        for opts in (install.Options(use_cert_id=True), install.Options(bundle_id="com.example.custom")):
+            self.assertEqual(store.sign_and_install(apple, src, opts, install.Reuse(), entry), "installed")
+        self.assertEqual([(o.bundle_id, o.use_cert_id) for o in prepared_options], [("", False), ("", False)])
+
     def test_its_app_store_copy_on_the_device(self):
         real = services.install, services.installed_apps
         self.addCleanup(lambda: (setattr(services, "install", real[0]), setattr(services, "installed_apps", real[1]),
                                  install.save_installed([])))
         installed = []
         services.install = lambda session, path, status: installed.append(bundle.peek(path).id)
-        services.installed_apps = lambda session: [{"CFBundleIdentifier": "com.a", "CFBundleName": "A"}]
+        services.installed_apps = lambda session: [{"CFBundleIdentifier": "com.a", "CFBundleName": "A",
+                                                    "SignerIdentity": "Apple iPhone OS Application Signing"}]
         store = app_mod.App()
         store.device = lambda wait=True: None
         ent = enterprise.save(self.p12, "secret", profile(self.cert), UDID)
@@ -302,6 +343,26 @@ class Certificates(unittest.TestCase):
         # Beside it: BariStore's identifier.
         store.sign_and_install(j, app_ipa("com.a", "A"), install.Options(), install.Reuse(), entry)
         self.assertEqual(installed, ["com.a.ENTTEAM123"])
+
+    def test_another_signer_on_the_device_is_not_an_app_store_copy(self):
+        real = services.install, services.installed_apps
+        self.addCleanup(lambda: (setattr(services, "install", real[0]), setattr(services, "installed_apps", real[1]),
+                                 install.save_installed([])))
+        installed = []
+        services.install = lambda session, path, status: installed.append(bundle.peek(path).id)
+        services.installed_apps = lambda session: [{"CFBundleIdentifier": "com.a", "CFBundleName": "A",
+                                                    "SignerIdentity": "Apple Development: Test (TEAM1234567)"}]
+        store = app_mod.App()
+        store.device = lambda wait=True: None
+        ent = enterprise.save(self.p12, "secret", profile(self.cert), UDID)
+        j = app_mod.Job(None, None, None, UDID, "device", ent)
+        j.team = type("Team", (), {"id": ent.team, "name": ent.team_name})()
+        entry = install.Installed(original_id="com.a", name="A", version="1.0", ipa_path="x")
+
+        store.sign_and_install(j, app_ipa("com.a", "A"), install.Options(keep_id=True), install.Reuse(), entry)
+
+        self.assertEqual(installed, ["com.a"])
+        self.assertEqual([e.bundle_id for e in install.installed()], ["com.a"])
 
     def test_extension_profiles(self):
         ent = enterprise.save(self.p12, "secret", profile(self.cert), UDID)

@@ -153,6 +153,82 @@ class Changes(unittest.TestCase):
             sign.assert_not_called()
         self.assertEqual(install.installed()[0].version, "1.0.0")
 
+    def test_update_signing_options_apply_without_replacing_old_record(self):
+        from types import SimpleNamespace
+
+        store.add(URL, read=source())
+        self.app.sources_changed()
+        entry = install.Installed(name="Old", bundle_id="example.app.TEAM", original_id="example.app",
+                                  version="1.0.0", store_key="example.app", origin=URL,
+                                  options=install.Options(remove_extensions=True, increased_memory=True,
+                                                          icon="saved.png", main_profile=True, keep_id=True,
+                                                          app_name="Old", workspace_note="Old note"))
+        install.save_installed([entry])
+        token = self.app.updates()[0]["offer"]
+        changes = {"app_name": "Renamed", "bundle_id": "com.example.changed", "use_cert_id": False,
+                   "workspace_note": "QA"}
+        with patch.object(self.app, "fetch", return_value="new.ipa"), \
+                patch("baristore.app.bundle.peek", return_value=SimpleNamespace(name="Example")), \
+                patch.object(self.app, "sign_and_install") as sign:
+            result = self.app.update_one(None, entry.bundle_id, expected=token, signing_options=changes)
+        opts = sign.call_args.args[2]
+        candidate = sign.call_args.args[4]
+        self.assertEqual((opts.app_name, opts.bundle_id, opts.workspace_note),
+                         ("Renamed", "com.example.changed", "QA"))
+        self.assertTrue(opts.remove_extensions)
+        self.assertTrue(opts.increased_memory)
+        self.assertEqual(opts.icon, "saved.png")
+        self.assertTrue(opts.main_profile)
+        self.assertEqual((candidate.name, candidate.workspace_note), ("Renamed", "QA"))
+        self.assertEqual(result, "Renamed is updated to 2.0.0.")
+        old, = install.installed()
+        self.assertEqual((old.bundle_id, old.name, old.version), ("example.app.TEAM", "Old", "1.0.0"))
+
+    def test_changed_bundle_id_is_a_new_identity_with_no_old_app_id_reuse(self):
+        from types import SimpleNamespace
+
+        entry = install.Installed(name="A", bundle_id="example.old.TEAM", original_id="example.old",
+                                  team="TEAM", version="1.0.0", ids={"Payload/A.app": "example.old.TEAM"})
+        install.save_installed([entry])
+        entry = install.installed()[0]
+        job = SimpleNamespace(enterprise=object(), team=SimpleNamespace(id="TEAM"))
+        prepared = SimpleNamespace(main_id="com.example.changed", version="2.0.0",
+                                   ids={"Payload/A.app": "com.example.changed"}, increased_memory=False,
+                                   kind="", cert_serial="CERT", requests=[], expires=0)
+        info = SimpleNamespace(version="2.0.0", build="2", id="example.old")
+        with patch("baristore.app.enterprise.prepare_and_sign", return_value=prepared) as sign, \
+                patch("baristore.app.bundle.peek", return_value=info), \
+                patch.object(self.app, "_put", return_value="installed") as put:
+            self.app.sign_and_install(job, "new.ipa", install.Options(bundle_id="com.example.changed"),
+                                      install.Reuse(), entry)
+        self.assertIsNone(sign.call_args.args[3])
+        self.assertTrue(put.call_args.args[1].new)
+        self.assertEqual(entry.bundle_id, "com.example.changed")
+        self.assertEqual(install.installed()[0].bundle_id, "example.old.TEAM")
+
+    def test_reset_bundle_id_restores_original_as_a_new_identity(self):
+        from types import SimpleNamespace
+
+        entry = install.Installed(name="A", bundle_id="com.example.changed", original_id="example.app",
+                                  team="TEAM", version="1.0.0", ids={"Payload/A.app": "com.example.changed"},
+                                  options=install.Options(bundle_id="com.example.changed"))
+        install.save_installed([entry])
+        entry = install.installed()[0]
+        opts = self.app.edited_signing_options(entry, {"bundle_id": "", "use_cert_id": False})
+        self.assertEqual(opts.bundle_id, "example.app")
+        job = SimpleNamespace(enterprise=object(), team=SimpleNamespace(id="TEAM"))
+        prepared = SimpleNamespace(main_id="example.app", version="2.0.0", ids={"Payload/A.app": "example.app"},
+                                   increased_memory=False, kind="", cert_serial="CERT", requests=[], expires=0)
+        info = SimpleNamespace(version="2.0.0", build="2", id="example.app")
+        with patch("baristore.app.enterprise.prepare_and_sign", return_value=prepared) as sign, \
+                patch("baristore.app.bundle.peek", return_value=info), \
+                patch.object(self.app, "_put", return_value="installed") as put:
+            self.app.sign_and_install(job, "new.ipa", opts, install.Reuse(), entry)
+        self.assertIsNone(sign.call_args.args[3])
+        self.assertTrue(put.call_args.args[1].new)
+        self.assertEqual(entry.bundle_id, "example.app")
+        self.assertEqual(install.installed()[0].bundle_id, "com.example.changed")
+
     def test_stale_refresh(self):
         store.add(URL, read=source())
 

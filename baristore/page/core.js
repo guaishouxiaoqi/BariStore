@@ -147,6 +147,7 @@ const P = {
   plus: '<path d="M12 5v14M5 12h14"/>',
   grip: '<path d="M5 8h14M5 12h14M5 16h14"/>',
   import: '<path d="M12 3v12M8 11l4 4 4-4"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/>',
+  edit: '<path d="m14 5 5 5M4 20l4.2-1 11-11a2.8 2.8 0 0 0-4-4l-11 11z"/>',
 };
 const ic = (n, cls = "") => `<svg class="i ${cls}" viewBox="0 0 24 24" aria-hidden="true">${P[n] || ""}</svg>`;
 const chev = () => ic("right", "chev");
@@ -491,7 +492,13 @@ function navRow(onclick, icon, label, value = "") {
 const pendingSettings = {};
 function toggled(id, value) {
   if (id.startsWith("mod:")) return moduleToggle(id.split(":"), value);
-  if (id.startsWith("opt:")) { cur().opts[id.slice(4)] = value; render(); return; }
+  if (id.startsWith("opt:")) {
+    const key = id.slice(4), opts = cur().opts;
+    opts[key] = value;
+    if (value && key === "use_cert_id") opts.keep_id = false;
+    if (value && key === "keep_id") opts.use_cert_id = false;
+    render(); return;
+  }
   if (id.startsWith("page:")) { cur()[id.slice(5)] = value; render(); return; }
   if (id.startsWith("draft:")) { cur().draft[id.slice(6)] = value; return; }
   if (!S?.settings) return;

@@ -20,7 +20,6 @@ concurrency:
 
 jobs:
   build:
-    if: github.repository == 'barismd/BariStore' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/altsource')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
