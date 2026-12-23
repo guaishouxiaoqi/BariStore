@@ -40,6 +40,8 @@ USAGE = """baristore           open the store
 baristore open …    a BariStore link's
                     command (links.html)
 baristore refresh   refresh apps
+baristore refresh --shortcut
+                    status-controlled cellular refresh
 baristore openjit APP [script]
                     open an app with JIT
 baristore openjit lc APP [script]
@@ -463,12 +465,12 @@ def follow_here(store, failing):
             return 0 if ended(task, failing, asked) else 1
 
 
-def follow_there(r, request, failing):
+def follow_there(r, request, failing, shortcut=False):
     """A task of the running store (in front, or in this process): started
     there, its answer here; its page shows a question it asks. A store that
     stops answering (a-Shell left meanwhile) is waited for 20 s, not 85."""
     # A command's task (a Shortcut's) asks for Wi-Fi, never for mobile data (S27).
-    if (r.ask("api/action", dict(request, command=True), timeout=8) or {}).get("ok") is not True:
+    if request is not None and (r.ask("api/action", dict(request, command=True), timeout=8) or {}).get("ok") is not True:
         say(texts.sentences(failing, "BariStore did not answer."))
         return 1
     lost, asked = 0, False
@@ -478,15 +480,38 @@ def follow_there(r, request, failing):
         if snapshot is None:
             lost += 1
             if lost == 4:
-                say(texts.sentences(failing, "BariStore stopped answering."))
-                return 1
+                message = "BariStore stopped answering."
+                if shortcut:
+                    say("FAILED|" + one_line(message))
+                else:
+                    say(texts.sentences(failing, "BariStore stopped answering."))
+                return 0 if shortcut else 1
             continue
         lost = 0
         progress(snapshot.get("task"))
         if snapshot.get("question") and not asked:
+            if shortcut:
+                say("NEEDS_APP")
+                return 0
             asked = True
             show_again(r)
         task = snapshot.get("task")
+        if shortcut and not task:
+            say("FAILED|BariStore no longer has the Shortcut task state.")
+            return 0
+        if shortcut and task:
+            status = task.get("shortcut_status")
+            if status:
+                say(status)
+                return 0
+            if task.get("done"):
+                error = task.get("error") or ""
+                if error:
+                    result = texts.tr(error) if task.get("summary") else texts.sentences(failing, error)
+                    say("FAILED|" + one_line(result))
+                    return 0
+                say("DONE|" + one_line(texts.tr(task.get("step") or "Done.")))
+                return 0
         if task and task.get("done"):
             return 0 if ended(task, failing) else 1
 
@@ -494,6 +519,11 @@ def follow_there(r, request, failing):
 def refresh_command(args, there, busy):
     """Optional machine-readable progress and a bounded wait before a Shortcut refresh."""
     global progress
+    if "--shortcut" in args:
+        if args != ["--shortcut"]:
+            say("Usage: baristore refresh --shortcut")
+            return 2
+        return refresh_shortcut(there, busy)
     verbose = "--progress" in args
     seconds = next((a.partition("=")[2] for a in args if a.startswith("--wait-wifi=")), "0")
     if not verbose and seconds == "0":
@@ -540,6 +570,40 @@ def refresh_command(args, there, busy):
         return result
     finally:
         progress = original
+
+
+def refresh_shortcut(there, busy):
+    """Start or continue a refresh in the live Store. A status is returned to
+    Shortcuts; the next invocation acknowledges the current task/stage IDs."""
+    from . import app
+    failing = app.ended("Refreshing all apps", False)
+    if there is None:
+        say("FAILED|Open BariStore before running the cellular Shortcut.")
+        return 0
+    if busy:
+        snapshot = there.ask("api/state?hidden", timeout=4)
+        task = (snapshot or {}).get("task") or {}
+        if not task.get("shortcut_control") or task.get("done"):
+            say("FAILED|BariStore is busy with another task.")
+            return 0
+        if (snapshot or {}).get("question"):
+            say("NEEDS_APP")
+            return 0
+        status = task.get("shortcut_status")
+        if status:
+            answer = there.ask("api/action", {"action": "shortcut_resume",
+                                               "task_id": task.get("shortcut_task_id", ""),
+                                               "stage_id": task.get("shortcut_stage_id", 0)}, timeout=40)
+            if (answer or {}).get("ok") is not True:
+                say("FAILED|BariStore could not resume the current network stage.")
+                return 0
+    else:
+        answer = there.ask("api/action", {"action": "refresh_all", "command": True,
+                                           "shortcut_control": True}, timeout=8)
+        if (answer or {}).get("ok") is not True:
+            say("FAILED|BariStore could not start the cellular refresh.")
+            return 0
+    return follow_there(there, None, failing, shortcut=True)
 
 
 def refresh(there, busy):

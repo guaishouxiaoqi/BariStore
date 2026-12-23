@@ -31,6 +31,10 @@ PAIR_WIFI = "Pairing needs Wi-Fi. Join Wi-Fi and try again."
 MOBILE_KEPT = 600       # seconds the answer "Continue on mobile data" is kept after its task, for a follow-up
 WAIT_POLL = 1.0         # seconds between looks at the network in a wait
 VPN_BACK = 15           # seconds the loopback VPN is waited for silently after Airplane Mode changes
+SHORTCUT_WAIT_TIMEOUT = 120  # a status-controlled Shortcut has this long to act on a network stage
+SHORTCUT_RESUME_TIMEOUT = 30  # the command waits this long for iOS to apply the requested network change
+SHORTCUT_WAITS = {"airplane_on": "AIRPLANE_ON", "airplane_off": "AIRPLANE_OFF",
+                  "airplane_restore": "AIRPLANE_OFF", "vpn": "VPN_CONNECT"}
 SAFARI_WAIT = 15        # seconds the browser has to ask for a Home Screen profile (home.py); a-Shell is held no longer
 SAFARI_AGAIN = 3        # seconds it is still served once sent (the browser may ask twice), a-Shell held as long
 # A refresh never changes an app's version (issue 56, the owner's S23).
@@ -374,7 +378,8 @@ class App:
     def _task(self):
         if self.i["task"] is None:
             self.i["task"] = {"title": "", "step": "", "progress": None, "error": "", "done": False, "retry": None,
-                              "next": None}
+                              "next": None, "shortcut_control": False, "shortcut_task_id": "",
+                              "shortcut_stage_id": 0, "shortcut_status": ""}
         return self.i["task"]
 
     def step(self, text, cancel=True):
@@ -443,18 +448,23 @@ class App:
             self.cancelled.clear()
             remembered = time.monotonic() < self.mobile_until and self.page_task(retry) and \
                 netinfo.wifi_joined() is False
+            asked = retry if isinstance(retry, dict) else {}
+            shortcut_control = asked.get("shortcut_control") is True
+            cellular_started = shortcut_control and netinfo.wifi_joined() is False and netinfo.cellular_up() is True
             try:
                 with self.lock:
                     # "action": what the page asked for (its Picture in Picture follows pair and lc_install_local);
                     # "app": the app it is about, whose icon the page shows with the task.
-                    asked = retry if isinstance(retry, dict) else {}
                     self.task_request = dict(asked)     # what a follow-up sends again (offer_beside); not shown
                     self.on_mobile_data = True if remembered else None
                     self.checked.clear()
                     self.i["task"] = {"title": title, "step": "", "progress": None, "error": "", "done": False,
                                       "started_ms": int(time.time() * 1000),
                                       "retry": None, "next": None, "action": _text(asked.get("action")),
-                                      "app": _text(asked.get("bundle_id")) or _text(asked.get("key"))}
+                                      "app": _text(asked.get("bundle_id")) or _text(asked.get("key")),
+                                      "shortcut_control": shortcut_control,
+                                      "shortcut_task_id": os.urandom(16).hex() if shortcut_control else "",
+                                      "shortcut_stage_id": 0, "shortcut_status": ""}
                 mark_task(title, retry)
                 log("task: start %s" % title)
                 summary = False
@@ -469,6 +479,14 @@ class App:
                 except Exception as e:
                     log("task: %s crashed:\n%s" % (title, traceback.format_exc()))
                     result, error = None, "BariStore failed: %s: %s" % (type(e).__name__, e)
+                if shortcut_control and cellular_started and netinfo.cellular_up() is False:
+                    try:
+                        self.wait_for("airplane_restore", WAIT_OFF, lambda: netinfo.cellular_up() is True,
+                                      cleanup=True)
+                    except Exception as e:
+                        restore = "Could not restore cellular access: %s" % (str(e) or type(e).__name__)
+                        log("network: %s" % restore)
+                        error = ("%s\n%s" % (error, restore)).strip() if error else restore
                 mark_task(None, None)
                 # Before the next task can start: IPAs this one left unneeded.
                 prune_files()
@@ -476,7 +494,8 @@ class App:
                 hold = hold if hold and hold.at > started else None
                 if self.on_mobile_data:
                     self.mobile_until = time.monotonic() + MOBILE_KEPT
-                if self.on_mobile_data and netinfo.wifi_joined() is False and netinfo.cellular_up() is False:
+                if self.on_mobile_data and not shortcut_control and netinfo.wifi_joined() is False and \
+                        netinfo.cellular_up() is False:
                     if error is None:
                         result = ("%s %s" % (result or "", AIRPLANE_OFF)).strip()
                     else:
@@ -606,16 +625,28 @@ class App:
         return bool(isinstance(asked, dict) and asked.get("action") and not asked.get("command")
                     and not session_mod.override_endpoint())
 
+    def shortcut_control(self):
+        return self.task_request.get("shortcut_control") is True
+
     def mobile_data(self, jit=False):
         """Off Wi-Fi a task the page started asks once whether to go on on
         mobile data (S27): Apple and downloads there; the device first tries
         the experimental Personal Hotspot bridge, then the existing Airplane
         Mode plus loopback VPN path. Try again looks for Wi-Fi
         again, Cancel ends the task. JIT in Airplane Mode asks nothing: the
-        device is reached as it is. Shortcuts, commands and the page's own
-        checks ask for Wi-Fi; pairing too (it does not come here)."""
+        device is reached as it is. Ordinary Shortcuts, commands and the page's
+        own checks ask for Wi-Fi; `--shortcut` uses status-controlled waits.
+        Pairing needs Wi-Fi too (it does not come here)."""
         if self.on_mobile_data is not None:
             return self.on_mobile_data
+        if self.shortcut_control():
+            if netinfo.wifi_joined() is False:
+                if netinfo.cellular_up() is True:
+                    self.on_mobile_data = True
+                    return True
+                if netinfo.cellular_up() is False:
+                    raise TaskError(WAIT_OFF)
+            return False
         if not self.page_task(self.task_request):
             return False
         options = ["Continue on mobile data", "Try again", "Cancel"]
@@ -632,35 +663,106 @@ class App:
             self.check_cancel()
         return False
 
-    def wait_for(self, kind, step, ready, note=""):
+    def wait_for(self, kind, step, ready, note="", cleanup=False):
         """A wait the user acts on (`kind`: airplane_on, airplane_off, vpn; the
         page shows `step` with Check): until `ready()` (looked at every
-        WAIT_POLL seconds) or the page's Check, which says True. Cancel is
-        heard."""
-        self.step(step)
+        WAIT_POLL seconds) or the page's Check, which says True. A controlled
+        Shortcut sees a stage and resumes this same task after changing the
+        network. `cleanup` ignores a prior Cancel while restoring cellular."""
+        shortcut = self.shortcut_control() and kind in SHORTCUT_WAITS
+        if shortcut and ready():
+            self.step(step, cancel=not cleanup)
+            return False
+        self.step(step, cancel=not cleanup)
         self.checked.clear()        # a Check tapped twice before is not this wait's
         with self.lock:
             t = self._task()
             t["wait"], t["note"] = kind, note
+            if shortcut:
+                t["shortcut_stage_id"] = int(t.get("shortcut_stage_id", 0)) + 1
+                t["shortcut_status"] = SHORTCUT_WAITS[kind]
+                stage_id = t["shortcut_stage_id"]
+            else:
+                stage_id = None
+        deadline = time.monotonic() + SHORTCUT_WAIT_TIMEOUT if shortcut else None
         try:
             while True:
-                self.check_cancel()
+                if not cleanup:
+                    self.check_cancel()
                 if ready():
                     return False
-                if self.checked.wait(WAIT_POLL):
+                if deadline is not None and time.monotonic() >= deadline:
+                    raise TaskError(step)
+                wait = WAIT_POLL if deadline is None else min(WAIT_POLL, max(0, deadline - time.monotonic()))
+                if self.checked.wait(wait):
                     self.checked.clear()
-                    self.check_cancel()
+                    if cleanup:
+                        continue
+                    with self.lock:
+                        t = self.i["task"]
+                        resumed = bool(shortcut and t and t.get("shortcut_stage_id") == stage_id and
+                                       t.pop("shortcut_resume_stage_id", None) == stage_id)
+                    if resumed:
+                        return False
+                    if not cleanup:
+                        self.check_cancel()
                     log("network: Check: %s" % kind)
                     return True
         finally:
             with self.lock:
                 t = self.i["task"]
-                if t:
+                if t and (stage_id is None or t.get("shortcut_stage_id") == stage_id):
                     t["wait"], t["note"] = "", ""
+                    if shortcut:
+                        t["shortcut_status"] = ""
+                        t.pop("shortcut_resume_stage_id", None)
 
     def wait_check(self):
         """The page's Check: the wait the task is in looks at once."""
         self.checked.set()
+
+    def shortcut_ready(self, kind):
+        if kind == "airplane_on":
+            return bool(netinfo.wifi_joined()) or netinfo.cellular_up() is False
+        if kind == "airplane_off":
+            return netinfo.cellular_up() is True or bool(netinfo.wifi_joined())
+        if kind == "airplane_restore":
+            return netinfo.cellular_up() is True
+        if kind == "vpn":
+            return session_mod.looped(0.6)
+        return False
+
+    def shortcut_resume(self, task_id, stage_id):
+        """Resume only the matching wait of the matching controlled task.
+        A timed-out radio transition cancels the task so its cleanup can run."""
+        with self.lock:
+            t = self.i["task"]
+            if not t or t.get("done") or not t.get("shortcut_control"):
+                raise TaskError("No cellular Shortcut refresh is waiting.")
+            if t.get("shortcut_task_id") != task_id or t.get("shortcut_stage_id") != stage_id:
+                return "stale"
+            kind = t.get("wait")
+            if not kind or not t.get("shortcut_status"):
+                return "working"
+        end = time.monotonic() + SHORTCUT_RESUME_TIMEOUT
+        while not self.shortcut_ready(kind):
+            with self.lock:
+                t = self.i["task"]
+                if not t or t.get("done") or t.get("shortcut_task_id") != task_id or \
+                        t.get("shortcut_stage_id") != stage_id:
+                    return "stale"
+            if time.monotonic() >= end:
+                self.cancel_task()
+                return "cancelling"
+            time.sleep(0.25)
+        with self.lock:
+            t = self.i["task"]
+            if not t or t.get("done") or t.get("shortcut_task_id") != task_id or \
+                    t.get("shortcut_stage_id") != stage_id:
+                return "stale"
+            t["shortcut_resume_stage_id"] = stage_id
+            self.checked.set()
+        return "resumed"
 
     def online(self, need=False):
         """Before a step that needs the internet, on a task that went on off
@@ -668,7 +770,7 @@ class App:
         off, asked for and waited for, the device's session dropped (it does
         not last it). Whether it was."""
         if not (self.on_mobile_data or need) or threading.current_thread().name != "task" or \
-                not self.page_task(self.task_request):
+                not (self.page_task(self.task_request) or self.shortcut_control()):
             return False
         if netinfo.wifi_joined() is not False or netinfo.cellular_up() is not False:
             return False

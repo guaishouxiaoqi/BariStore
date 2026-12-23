@@ -616,6 +616,7 @@ QUIET = frozenset((
     "ipa_info", "check_self_update", "check_updates", "lc_apps", "certificates", "kept_certificates", "switch_files",
     "catalog_refresh", "copy", "dismiss", "wait_check", "link_done", "open_link", "open_shortcuts", "clashmi_profile",
     "pair", "login", "reauthenticate", "sources_import", "install", "install_local", "ipa_fetch", "lc_install", "lc_install_local",
+    "shortcut_resume",
     "sign_again", "refresh", "refresh_all", "delete", "jit", "add_home", "update_app", "update_all", "update", "place_pairing",
     "revoke_certificate", "export_certificate", "import_certificate", "lc_certificate",
     "extended_virtual_addressing_profile"))
@@ -715,6 +716,8 @@ def action(app, r, web):
         if name == "wait_check":
             app.wait_check()
             return ok()
+        if name == "shortcut_resume":
+            return ok(app.shortcut_resume(_s(r, "task_id"), _int(r, "stage_id")))
         if name == "dismiss":
             app.dismiss_task()
             return ok()

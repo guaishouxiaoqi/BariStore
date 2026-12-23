@@ -194,7 +194,9 @@ class Web(unittest.TestCase):
                 "This device needs iOS 14 or later for Extended Virtual Addressing.",
                 "Extended Virtual Addressing is not available for LiveContainer copies.",
                 "Continuing will turn off the previous Extended Virtual Addressing setting.",
-                "Continue without Extended Virtual Addressing")
+                "Continue without Extended Virtual Addressing", "Refresh all over cellular",
+                "The Shortcut reads each returned status and changes Airplane Mode. Keep BariStore open in a-Shell.",
+                "Repeat the same command after each status; connect VPN for VPN_CONNECT. Finish on DONE or FAILED. For NEEDS_APP, answer in BariStore and run the Shortcut again.")
         for code in ("ar", "es", "fr", "ja", "pt", "ru", "tr", "zh", "zh-Hant"):
             with open(os.path.join(os.path.dirname(__file__), "..", "baristore", "lang", code + ".json"),
                       encoding="utf-8") as f:
@@ -467,6 +469,20 @@ class Web(unittest.TestCase):
         self.assertTrue(self.action(action="wait_check")["ok"])
         self.assertTrue(self.app.checked.is_set())
         self.app.checked.clear()
+
+    def test_shortcut_resume_action_forwards_the_task_and_stage(self):
+        calls = []
+
+        class FakeApp:
+            def shortcut_resume(self, task_id, stage_id):
+                calls.append((task_id, stage_id))
+                return "resumed"
+
+        self.assertEqual(web.action(FakeApp(), {"action": "shortcut_resume", "task_id": "task-1", "stage_id": 4},
+                                    self.web), {"ok": True, "message": "resumed"})
+        self.assertEqual(web.action(FakeApp(), {"action": "shortcut_resume", "task_id": "task-1", "stage_id": "bad"},
+                                    self.web), {"ok": True, "message": "resumed"})
+        self.assertEqual(calls, [("task-1", 4), ("task-1", 0)])
 
     def test_certificates_kept_for_offline(self):
         # The list Apple gave last shows off Wi-Fi too (1.4.0-alpha.5); signing

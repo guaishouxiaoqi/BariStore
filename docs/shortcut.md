@@ -1,11 +1,12 @@
 # BariStore Shortcuts (a-Shell, a-Shell mini)
 
 Made once in the **Shortcuts** app with a-Shell's **Execute Command** and **Execute Long Command** actions.
-BariStore shows the same steps in Options › Shortcuts, with each command ready to copy.
+BariStore shows the commands in Options › Shortcuts, ready to copy.
 
 - [BariStore on the Home Screen](#baristore-on-the-home-screen): one tap opens the store.
 - [Add to the Home Screen with a profile](#add-to-the-home-screen-with-a-profile): the same, or JIT, with no Shortcut.
 - [Refresh all](#refresh-all): renews every app, in the background too.
+- [Refresh all over cellular](#refresh-all-over-cellular): a status-driven Shortcut changes Airplane Mode as needed.
 - [Refresh by itself](#refresh-by-itself): an automation runs Refresh all for you.
 - [Open an app with JIT](#open-an-app-with-jit): one tap starts an app with JIT.
 
@@ -59,6 +60,32 @@ again."). Apps signed with a certificate need no refresh and are counted apart.
   again, keeping its data, which takes longer.
 - When Apple asks something only you can answer (a certificate to revoke, an App ID to reuse), the refresh stops
   and says so. Open BariStore and tap **Refresh all** in My Apps.
+
+## Refresh all over cellular
+
+This is a separate, status-driven flow for renewing without Wi-Fi. It requires the BariStore Store page/server to stay
+open in a-Shell while the task runs. In Shortcuts, add **Execute Long Command** (a-Shell) with:
+
+```text
+baristore refresh --shortcut
+```
+
+Put it in a **Repeat 100 Times** block. After each command, branch on its text result:
+
+| Result | Shortcut action, then continue |
+| --- | --- |
+| `AIRPLANE_ON` | Set Airplane Mode **On**, then run `baristore refresh --shortcut` again. |
+| `AIRPLANE_OFF` | Set Airplane Mode **Off**, then run the same command again. This also restores cellular service before an error or cancellation is reported. |
+| `VPN_CONNECT` | Set VPN to **Connect** for the loopback VPN, then run the same command again. |
+| `NEEDS_APP` | Open BariStore, answer the question on its page, then run this Shortcut again. |
+| `DONE|…` or `FAILED|…` | Show the result as a notification and stop the Shortcut. |
+
+The task checks that a requested network transition actually happened before it resumes. Start with Airplane Mode off,
+cellular data available, and Wi-Fi disconnected. Keep BariStore open in a-Shell; the command does not start a second
+refresh when its existing task is still running. If the Shortcut is stopped after a radio change, run it again to
+continue the pending stage. If BariStore itself was closed or its process was terminated, the in-memory task cannot
+resume; turn Airplane Mode off manually before starting a new refresh. The ordinary `baristore refresh` flow above is
+unchanged and still needs Wi-Fi with the loopback VPN.
 
 ### Optional progress and Wi-Fi wait
 
