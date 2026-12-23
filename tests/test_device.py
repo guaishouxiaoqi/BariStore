@@ -569,10 +569,13 @@ RSD_PORT = 58783
 class MockDevice(threading.Thread):
     """The device's RemotePairing service, as far as the tunnel's first packet."""
 
-    def __init__(self, known_host_public):
+    def __init__(self, known_host_public, host="127.0.0.1", bind_host=None, plain_tunnel=False):
         super().__init__(daemon=True)
         self.known = known_host_public
-        self.listener = socket.create_server(("127.0.0.1", 0))
+        self.host = host
+        self.bind_host = bind_host or host
+        self.plain_tunnel = plain_tunnel
+        self.listener = socket.create_server((self.bind_host, 0))
         self.port = self.listener.getsockname()[1]
         self.first_packet = None
         self.verified = False
@@ -625,15 +628,18 @@ class MockDevice(threading.Thread):
         nonce = bytes(12)
         request = json.loads(crypto.chacha_open(client, nonce, sealed))["request"]["_0"]["createListener"]
         assert base64.b64decode(request["key"]) == shared and request["transportProtocolType"] == "tcp"
-        tunnel = socket.create_server(("127.0.0.1", 0))
+        tunnel = socket.create_server((self.bind_host, 0))
         answer = {"response": {"_1": {"createListener": {"port": tunnel.getsockname()[1]}}}}
         self.send(conn, {"streamEncrypted": {"_0": base64.b64encode(
             crypto.chacha_seal(server, nonce, json.dumps(answer).encode())).decode()}}, 3)
         raw, _ = tunnel.accept()
         tunnel.close()
-        ctx = psk_server_context()
-        ctx.set_psk_server_callback(lambda identity: shared)
-        tls = ctx.wrap_socket(raw, server_side=True)
+        if self.plain_tunnel:
+            tls = raw
+        else:
+            ctx = psk_server_context()
+            ctx.set_psk_server_callback(lambda identity: shared)
+            tls = ctx.wrap_socket(raw, server_side=True)
         got = b""
         while len(got) < 10 or len(got) < 10 + int.from_bytes(got[8:10], "big"):
             got += tls.recv(4096)
@@ -643,6 +649,10 @@ class MockDevice(threading.Thread):
         reply = json.dumps({"clientParameters": {"address": "fd00::2", "mtu": 1280}, "serverAddress": "fd00::1",
                             "serverRSDPort": RSD_PORT, "type": "serverHandshakeResponse"}).encode()
         tls.sendall(b"CDTunnel" + len(reply).to_bytes(2, "big") + reply)
+        if self.plain_tunnel:
+            tls.close()
+            conn.close()
+            return
         packet = b""
         while len(packet) < 40 or len(packet) < 40 + int.from_bytes(packet[4:6], "big"):
             packet += tls.recv(4096)
@@ -773,6 +783,44 @@ class Finding(unittest.TestCase):
             session._Search()._find()
         self.assertEqual((str(e.exception), knocked), (session.OFF_WIFI, [50321, session.PAIRING_PORT]))
 
+    def test_hotspot_route_requires_bridge_but_not_loopback(self):
+        from unittest.mock import patch
+        os.environ.pop("BARISTORE_DEVICE", None)
+        real = session.netinfo.wifi_joined, session.looped
+        self.addCleanup(lambda: (setattr(session.netinfo, "wifi_joined", real[0]),
+                                 setattr(session, "looped", real[1])))
+        session.netinfo.wifi_joined = lambda: False
+        session.looped = lambda wait: False
+        with patch.object(session.netinfo, "personal_hotspot_address", return_value="172.20.10.1"):
+            self.assertIsNone(session.route(hotspot=True), "the candidate route does not require Wi-Fi or VPN")
+        with patch.object(session.netinfo, "personal_hotspot_address", return_value=None):
+            self.assertEqual(session.route(hotspot=True), session.NO_HOTSPOT,
+                             "pure cellular is not treated as a device route")
+
+    def test_hotspot_endpoint_requires_a_remote_pairing_handshake(self):
+        from unittest.mock import patch
+        session._forget_port()
+        self.addCleanup(session._forget_port)
+        device = handshake_server(DEVICE_REPLY)
+        self.addCleanup(helpers.stop, device)
+        session._save_port(device.getsockname()[1])
+        with patch.object(session.netinfo, "personal_hotspot_address", return_value="127.0.0.1"):
+            self.assertEqual(session.endpoint(hotspot=True), ("127.0.0.1", device.getsockname()[1]))
+
+    def test_hotspot_endpoint_rejects_a_tcp_only_peer(self):
+        from unittest.mock import patch
+        session._forget_port()
+        self.addCleanup(session._forget_port)
+        peer = handshake_server(None)  # echoes the client's handshake instead of answering as a device
+        self.addCleanup(helpers.stop, peer)
+        port = peer.getsockname()[1]
+        session._save_port(port)
+        with patch.object(session, "PAIRING_PORT", port), \
+                patch.object(session.netinfo, "personal_hotspot_address", return_value="127.0.0.1"):
+            with self.assertRaises(session.NoRoute) as e:
+                session.endpoint(hotspot=True)
+        self.assertEqual(str(e.exception), session.HOTSPOT_NO_DEVICE)
+
     def test_no_loopback_is_logged_once_until_it_answers(self):
         os.environ.pop("BARISTORE_DEVICE", None)
         said, echo = [], [False]
@@ -896,6 +944,57 @@ class Tunnel(unittest.TestCase):
             self.assertEqual(p[53] & 0x12, 0x02)                                # SYN, no ACK
         finally:
             t.close()
+
+    def test_hotspot_endpoint_reuses_its_host_for_the_full_tunnel(self):
+        from unittest.mock import patch
+        session._forget_port()
+        self.addCleanup(session._forget_port)
+        d = MockDevice(self.record.host.public_key(), host="127.0.0.2", bind_host="0.0.0.0", plain_tunnel=True)
+        d.start()
+        self.addCleanup(helpers.stop, d.listener)
+        self.addCleanup(d.join, 5)
+        session._save_port(d.port)
+        destinations = []
+        real_connect = session.socket.create_connection
+
+        def connect(address, *args, **kwargs):
+            destinations.append(address[0])
+            return real_connect(address, *args, **kwargs)
+
+        with patch.object(session.netinfo, "personal_hotspot_address", return_value=d.host), \
+                patch.object(session, "knock", return_value=session.ANSWERED) as probe:
+            where = session.endpoint(hotspot=True)
+            self.assertEqual(where, (d.host, d.port))
+            probe.assert_called_once_with(d.host, d.port, 2)
+        class Reader:
+            def __init__(self, sock):
+                self.sock = sock
+
+            def read(self):
+                return self.sock.recv(4096)
+
+        class Writer:
+            def __init__(self, sock):
+                self.sock = sock
+
+            def write(self, data):
+                self.sock.sendall(data)
+
+        with patch.object(session.socket, "create_connection", side_effect=connect), \
+                patch.object(session.tls_psk, "connect", side_effect=lambda sock, key: (Reader(sock), Writer(sock))), \
+                patch.object(session.Tunnel, "_read", lambda self, *args: None), \
+                patch.object(session.Tunnel, "_write", lambda self, *args: None):
+            t = session.Tunnel(self.record, where)
+            try:
+                d.join(5)
+                self.assertIsNone(d.error)
+                self.assertEqual(t.rsd_port, RSD_PORT)
+            finally:
+                t.close()
+        self.assertGreaterEqual(len(destinations), 2)  # pair-verify, dynamic listener
+        self.assertEqual(set(destinations), {d.host})
+        self.assertNotEqual(d.host, session.LOOPBACK)
+        self.assertTrue(d.verified)
 
     @staticmethod
     def try_connect(t):

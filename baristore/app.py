@@ -207,8 +207,10 @@ class Job:
     def __init__(self, session, apple, team, udid, device_name, enterprise=None, reach=None):
         self._session, self.apple, self.team, self.udid, self.device_name = session, apple, team, udid, device_name
         self.enterprise = enterprise        # signing with the user's own certificate: no Apple ID
-        # On mobile data (S27): no device yet; `reach` opens it at the task's first step on it (App.airplane).
+        # On mobile data: no device yet; `reach` tries bridge100, then the established Airplane Mode path.
         self.reach = reach
+        self.hotspot = False
+        self.hotspot_tried = False
         self.shared = [None]
         self.first = False
         self.signed = []
@@ -588,12 +590,12 @@ class App:
 
     # --- device ------------------------------------------------------------------------------
 
-    def check_route(self, airplane=False, force=False):
-        """Wi-Fi (or Airplane Mode, with `airplane`: JIT) and the loopback VPN,
-        noted for setup's first step."""
-        why = session_mod.route(airplane, force)
+    def check_route(self, airplane=False, force=False, hotspot=False):
+        """Check the loopback route, or only the bridge candidate for the
+        explicitly requested experimental Personal Hotspot path."""
+        why = session_mod.route(airplane, force, hotspot=True) if hotspot else session_mod.route(airplane, force)
         with self.lock:
-            self.i["setup"]["vpn"] = why is None
+            self.i["setup"]["vpn"] = why is None and not hotspot
         if why:
             raise TaskError(why)
 
@@ -606,9 +608,9 @@ class App:
 
     def mobile_data(self, jit=False):
         """Off Wi-Fi a task the page started asks once whether to go on on
-        mobile data (S27): Apple and downloads there, the device (which takes
-        no new connection there) in Airplane Mode, where the loopback VPN
-        still carries it (the owner saw it work). Try again looks for Wi-Fi
+        mobile data (S27): Apple and downloads there; the device first tries
+        the experimental Personal Hotspot bridge, then the existing Airplane
+        Mode plus loopback VPN path. Try again looks for Wi-Fi
         again, Cancel ends the task. JIT in Airplane Mode asks nothing: the
         device is reached as it is. Shortcuts, commands and the page's own
         checks ask for Wi-Fi; pairing too (it does not come here)."""
@@ -715,6 +717,29 @@ class App:
                 log("network: the device did not answer after Check: %s" % e)
                 note = NOT_REACHABLE
 
+    def cellular_device(self, job):
+        """Try the experimental bridge100 device channel while cellular
+        internet remains up; on route/transport failure, use the established
+        Airplane Mode plus loopback-VPN path unchanged. An unpaired device
+        still needs pairing first."""
+        if netinfo.personal_hotspot_address() and (not job.hotspot_tried or job.hotspot):
+            job.hotspot_tried = True
+            self.step("Connecting")
+            try:
+                s = self.device(hotspot=True)
+                job.hotspot = True
+                log("network: the device answered over Personal Hotspot")
+                return s
+            except session_mod.NotPaired:
+                raise
+            except (TaskError, session_mod.OpenError, OSError, TimeoutError) as e:
+                if isinstance(e, TaskError) and str(e) == "This device is not paired yet.":
+                    raise
+                log("network: Personal Hotspot device channel failed; using the existing Airplane Mode path: %s" % e)
+                self._drop_session()
+        job.hotspot = False
+        return self.airplane()
+
     def vpn_back(self):
         """The loopback VPN reconnects after Airplane Mode changes: waited for
         silently, then as a wait of its own until it answers (Check asks at
@@ -736,19 +761,30 @@ class App:
         while not session_mod.looped(0.6):
             self.wait_for("vpn", WAIT_VPN, lambda: session_mod.looped(0.6))
 
-    def device(self, wait=True, airplane=False, force=False):
+    def device(self, wait=True, airplane=False, force=False, hotspot=False):
         """A live session (reused while it works), or a clear reason why not:
-        Wi-Fi and the loopback VPN first, in a moment (`airplane`: Airplane Mode
-        will do, for JIT). `wait` False (the page's check): while the device's
+        normally Wi-Fi and the loopback VPN first; the experimental `hotspot`
+        path selects bridge100 without requiring either. `airplane`: Airplane
+        Mode will do for JIT. `wait` False (the page's check): while the device's
         pairing service is being looked for, says how far rather than
         waiting."""
-        self.check_route(airplane, force)
+        if hotspot:
+            self.check_route(airplane, force, hotspot=True)
+        else:
+            self.check_route(airplane, force)
         while not self.session_lock.acquire(timeout=0.5):
             pct = session_mod.searching()
             if not wait and pct is not None:
                 raise TaskError(session_mod.SEARCHING % pct)
         try:
             s = self.session
+            if hotspot and s is not None and \
+                    getattr(s, "where", (None, None))[0] != netinfo.personal_hotspot_address():
+                log("device: the cached tunnel uses another route; opening the Personal Hotspot candidate")
+                close = getattr(s, "close", None)
+                if close:
+                    close()
+                self.session = s = None
             if s is not None:
                 try:
                     dm = _bounded(lambda: services.developer_mode(s), 10, "no answer")
@@ -762,7 +798,7 @@ class App:
             record = flow.load_record()
             if record is None:
                 raise TaskError("This device is not paired yet.")
-            s = self._open_session(record, wait)
+            s = self._open_session(record, wait, hotspot)
             try:
                 dm = services.developer_mode(s)
             except Exception:
@@ -780,7 +816,7 @@ class App:
         finally:
             self.session_lock.release()
 
-    def _open_session(self, record, wait=True):
+    def _open_session(self, record, wait=True, hotspot=False):
         """A new tunnel to the device. Looking for its pairing service can take
         a minute or more (`session.endpoint`): the task shows how far, and it
         is not bounded; the tunnel then has 45 s."""
@@ -790,7 +826,8 @@ class App:
                 t = self.i["task"]
                 if t and not t["done"]:
                     t["step"], t["progress"] = session_mod.SEARCHING % pct, pct
-        where = session_mod.endpoint(searching, wait)
+        where = session_mod.endpoint(searching, wait, hotspot=True) if hotspot else \
+            session_mod.endpoint(searching, wait)
         return _bounded(lambda: session_mod.Session(record, where), 45, session_mod.NO_ANSWER)
 
     def _drop_session(self, wait=True):
@@ -1465,7 +1502,7 @@ class App:
         serial `signer` is, or the Apple ID and its team ("apple"; when none
         is named, the Apple ID if signed in, else the first certificate)."""
         self.step("Connecting")
-        # Off Wi-Fi on mobile data (S27): the device only at its step, in Airplane Mode.
+        # Off Wi-Fi on mobile data (S27): defer the device step; Apple/downloads stay online.
         s = None if self.mobile_data() else self.device()
         reach = None if s else self.airplane
         with self.lock:
@@ -1485,7 +1522,10 @@ class App:
         udid, name = self.device_ids(s)
         if not udid:
             raise TaskError("This device's UDID is unknown. Pair again (Options › Pairing).")
-        return Job(s, apple, team, udid, name or "iOS device", reach=reach)
+        job = Job(s, apple, team, udid, name or "iOS device", reach=reach)
+        if job.cellular:
+            job.reach = lambda: self.cellular_device(job)
+        return job
 
     def device_ids(self, s):
         """The device's (UDID, name): the live session `s`'s, else what was kept."""
@@ -1893,7 +1933,7 @@ class App:
                         end_prompt()
                     self.step("Checking installation", cancel=False)
                     self._drop_session()
-                    session = self.device(airplane=job.cellular)
+                    session = self.cellular_device(job) if job.cellular else self.device()
                     job._session = session
                     return _bounded(lambda: services.installed_apps(session), 12, "no app list")
 

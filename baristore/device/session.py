@@ -1,5 +1,5 @@
 """One live connection to this device: control channel + TLS-PSK CDTunnel +
-our TCP stack + RSD service map. A loopback VPN hands what is sent to
+our TCP stack + RSD service map. Ordinarily, a loopback VPN hands what is sent to
 10.7.0.1 back to the device: its own RemotePairing service (port 49152, or
 another dynamic port). LocalDevVPN did (no longer in the App Store,
 2026-12-10); proxy apps do with a rule for 10.7.0.1: an IP rewrite that
@@ -9,9 +9,10 @@ Clash Mi).
 
 a-Shell can run `ifconfig` whenever it likes, so Wi-Fi is read at every
 check (rootshell could only note it at the start; Open Minis could not read
-it at all): on mobile data the loopback VPN carries the connection but the
-device's services refuse it, so installing and refreshing need Wi-Fi, and
-that is said at once, before any port is knocked on."""
+it at all). An experimental Personal Hotspot route can instead try the
+`bridge100` address and requires a valid RemotePairing handshake; it is not
+verified on real hardware. The established Airplane Mode plus loopback VPN
+path remains the fallback when that route is unavailable or fails."""
 
 import errno
 import json
@@ -37,6 +38,8 @@ PAIRING_PORT = 49152
 
 NO_WIFI = "Not on Wi-Fi. Join Wi-Fi and try again."
 NO_WIFI_JIT = "Not on Wi-Fi. Join Wi-Fi or turn on Airplane Mode, then try again."
+NO_HOTSPOT = "The Personal Hotspot bridge is not available."
+HOTSPOT_NO_DEVICE = "The device did not answer over Personal Hotspot."
 OFF_WIFI = "Off Wi-Fi the device did not accept the connection. Join Wi-Fi and try again."
 NO_VPN = "The loopback VPN is not connected. Connect it and try again."
 NO_ROUTE = "No connection to the device. Join Wi-Fi and connect the loopback VPN."
@@ -196,7 +199,7 @@ def looped(wait):
     return got.get("TCP", False)
 
 
-def route(airplane=False, force=False):
+def route(airplane=False, force=False, hotspot=False):
     """None when Wi-Fi and a loopback VPN are there, else which one is
     missing (NO_WIFI, NO_VPN). The loopback comes back on mobile data too,
     so Wi-Fi is asked first (`ifconfig`: netinfo.wifi_joined), and at once:
@@ -206,9 +209,12 @@ def route(airplane=False, force=False):
     Mode will do as well, as StikDebug says ("Wi-Fi or Airplane Mode"): no
     Wi-Fi address and no mobile data either. `force`: the user said Airplane
     Mode is on (its Check), the interfaces are not believed: only the
-    loopback VPN is asked."""
+    loopback VPN is asked. The experimental `hotspot` check is separate: it
+    requires a `bridge100` address and does not require Wi-Fi or loopback."""
     if override_endpoint():
         return None
+    if hotspot:
+        return None if netinfo.personal_hotspot_address() else NO_HOTSPOT
     if not force and netinfo.wifi_joined() is False and not (airplane and netinfo.cellular_up() is False):
         _once("wifi", "device: not on Wi-Fi")
         return NO_WIFI_JIT if airplane else NO_WIFI
@@ -415,17 +421,46 @@ _search = None
 _search_lock = threading.Lock()
 
 
-def endpoint(progress=lambda pct: None, wait=True):
+def hotspot_endpoint():
+    """Try the saved RemotePairing port and iOS's usual port on bridge100.
+    This experimental route requires a real protocol handshake; bridge
+    presence or a TCP connection alone is not evidence of device reachability.
+    It deliberately does not announce pairing, use mDNS, or scan other ports."""
+    host = netinfo.personal_hotspot_address()
+    if not host:
+        raise NoRoute(NO_HOTSPOT)
+    saved = _saved_port()
+    tried = []
+    ports = list(dict.fromkeys(p for p in (saved, PAIRING_PORT) if p))
+    for port in ports:
+        result = knock(host, port, 2)
+        if result == ANSWERED:
+            if port == PAIRING_PORT and saved:
+                _forget_port()
+            else:
+                _save_port(port)
+            log("device: RemotePairing answered over Personal Hotspot")
+            return host, port
+        tried.append(port)
+    log("device: RemotePairing did not answer over Personal Hotspot on %s" % ", ".join(map(str, tried)))
+    raise NoRoute(HOTSPOT_NO_DEVICE)
+
+
+def endpoint(progress=lambda pct: None, wait=True, hotspot=False):
     """Where the RemotePairing service answers. Usually 49152, but iOS takes
     the first free dynamic port at boot: then mDNSResponder is asked, then
     every other dynamic port is tried (_sweep), and the port found is
     remembered; restarting the device gives it 49152 again. In Airplane Mode
-    only the saved port and 49152 are tried (`_Search._find`). `progress(pct)`
+    only the saved port and 49152 are tried (`_Search._find`). The experimental
+    Personal Hotspot route tries those two ports only and requires a protocol
+    handshake. `progress(pct)`
     while the ports are searched; with `wait` False, Searching is raised
     rather than waiting for that search."""
     e = override_endpoint()
     if e:
         return e
+    if hotspot:
+        return hotspot_endpoint()
     global _search
     with _search_lock:
         s = _search
@@ -671,6 +706,7 @@ class Tunnel:
 
 class Session:
     def __init__(self, record, where):
+        self.where = where
         self.tunnel = Tunnel(record, where)
         try:
             rsd = self.tunnel.stack.connect(self.tunnel.rsd_port)

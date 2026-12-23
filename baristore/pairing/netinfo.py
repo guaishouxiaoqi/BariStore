@@ -200,3 +200,22 @@ def wifi_joined():
     if not text.strip():
         return None
     return _lan(parse_ifconfig(text)) is not None
+
+
+def personal_hotspot_address():
+    """The IPv4 address on iOS's Personal Hotspot bridge, a separate
+    experimental device-channel candidate; its presence does not mean Wi-Fi."""
+    text, _ = run_ifconfig()
+    if not text.strip():
+        return None
+    bridge = next((i for i in parse_ifconfig(text) if i["name"] == "bridge100"), None)
+    if bridge is None:
+        return None
+    for entry in bridge["inet"]:
+        try:
+            socket.inet_pton(socket.AF_INET, entry["addr"])
+        except OSError:
+            continue
+        if not _link_local(entry["addr"]):
+            return entry["addr"]
+    return None

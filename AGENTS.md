@@ -76,6 +76,14 @@ languages); `certs/`, `logo.svg`, `logo.png`, `icon.png`. `tests/` (Linux), `tes
 `logo.png`, `icon.png`), `install.sh`, `loopback.yaml` (Clash Mi's profile), the guides, and on test only `dev/`.
 `.github/workflows/`: `release.yml`, `altsource.yml` (BariStore's source every hour), `test.yml` (test only).
 
+- **Experimental Personal Hotspot route** (cellular renewal branch): `netinfo.personal_hotspot_address()` reads an
+  eligible IPv4 from `bridge100` without changing the ordinary Wi-Fi test. `session.hotspot_endpoint()` tries only
+  the remembered port and 49152, and accepts a candidate only after a RemotePairing handshake; it does not announce
+  pairing, run mDNS or scan all ports. The discovered host is reused for pair-verify and the dynamic TLS/CDTunnel
+  listener. On route/transport failure, the existing Airplane Mode plus loopback VPN path remains in use; an
+  unpaired device still needs pairing first. This is not pure-cellular support; label it untested on device until
+  an iPhone and Personal Hotspot complete signing/refresh and install.
+
 ## Decisions (owner)
 
 ### Platform
