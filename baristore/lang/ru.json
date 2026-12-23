@@ -1168,5 +1168,6 @@
  "Edit Bundle ID": "Изменить Bundle ID",
  "Only certificate signing uses this value; Apple ID signing ignores it.": "Это значение используется только при подписи сертификатом; при подписи с Apple ID оно игнорируется.",
  "The selected certificate profile must allow this Bundle ID.": "Выбранный профиль сертификата должен разрешать этот Bundle ID.",
- "Enter a valid Bundle ID, such as com.example.app.": "Введите корректный Bundle ID, например com.example.app."
+ "Enter a valid Bundle ID, such as com.example.app.": "Введите корректный Bundle ID, например com.example.app.",
+ "Could not update the cellular Shortcut recovery record.": "Не удалось обновить запись восстановления команды обновления через сотовую сеть."
 }

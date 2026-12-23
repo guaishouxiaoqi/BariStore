@@ -1126,5 +1126,6 @@
  "Edit Bundle ID": "Bundle ID’yi düzenle",
  "Only certificate signing uses this value; Apple ID signing ignores it.": "Bu değeri yalnızca sertifikayla imzalama kullanır; Apple ID ile imzalama yok sayar.",
  "The selected certificate profile must allow this Bundle ID.": "Seçilen sertifika profili bu Bundle ID’ye izin vermelidir.",
- "Enter a valid Bundle ID, such as com.example.app.": "com.example.app gibi geçerli bir Bundle ID girin."
+ "Enter a valid Bundle ID, such as com.example.app.": "com.example.app gibi geçerli bir Bundle ID girin.",
+ "Could not update the cellular Shortcut recovery record.": "Hücresel yenileme kestirmesinin kurtarma kaydı güncellenemedi."
 }

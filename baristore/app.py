@@ -2,6 +2,7 @@
 time, questions to the user, and the cached device and Apple sessions."""
 
 import base64
+import hashlib
 import json
 import os
 import threading
@@ -35,6 +36,11 @@ SHORTCUT_WAIT_TIMEOUT = 120  # a status-controlled Shortcut has this long to act
 SHORTCUT_RESUME_TIMEOUT = 30  # the command waits this long for iOS to apply the requested network change
 SHORTCUT_WAITS = {"airplane_on": "AIRPLANE_ON", "airplane_off": "AIRPLANE_OFF",
                   "airplane_restore": "AIRPLANE_OFF", "vpn": "VPN_CONNECT"}
+SHORTCUT_JOURNAL = "shortcut-refresh.json"
+SHORTCUT_JOURNAL_VERSION = 1
+SHORTCUT_JOURNAL_TTL = 7 * 86400
+SHORTCUT_PHASES = {"preparing", "network_wait", "profile_commit", "device_commit", "restore_cellular",
+                   "check_device"}
 SAFARI_WAIT = 15        # seconds the browser has to ask for a Home Screen profile (home.py); a-Shell is held no longer
 SAFARI_AGAIN = 3        # seconds it is still served once sent (the browser may ask twice), a-Shell held as long
 # A refresh never changes an app's version (issue 56, the owner's S23).
@@ -160,6 +166,62 @@ def _text(v):
     return v if isinstance(v, str) else ""
 
 
+def _shortcut_app_hash(bundle_id):
+    return hashlib.sha256(bundle_id.encode("utf-8")).hexdigest()
+
+
+def _shortcut_journal_info(record, now=None):
+    """Validate the small, private resume journal; never load runtime objects or credentials."""
+    if not isinstance(record, dict) or set(record) != {
+            "version", "created", "updated", "phase", "stage_id", "status", "cellular_started", "completed", "current"}:
+        return {"state": "invalid", "record": None}
+    now = int(time.time()) if now is None else now
+    version, created, updated = record.get("version"), record.get("created"), record.get("updated")
+    phase, stage_id, status = record.get("phase"), record.get("stage_id"), record.get("status")
+    completed, current = record.get("completed"), record.get("current")
+    known_status = {""} | set(SHORTCUT_WAITS.values())
+    digest = lambda s: isinstance(s, str) and len(s) == 64 and all(c in "0123456789abcdef" for c in s)
+    if type(version) is not int or version != SHORTCUT_JOURNAL_VERSION or \
+            type(created) is not int or type(updated) is not int or created <= 0 or updated < created or \
+            created > now + 300 or updated > now + 300 or not isinstance(phase, str) or phase not in SHORTCUT_PHASES or \
+            type(stage_id) is not int or not 0 <= stage_id <= 100000 or not isinstance(status, str) or status not in known_status or \
+            type(record.get("cellular_started")) is not bool or not isinstance(completed, list) or \
+            len(completed) > 1000 or not all(digest(item) for item in completed) or \
+            len(set(completed)) != len(completed) or not isinstance(current, str) or \
+            current != "" and not digest(current):
+        return {"state": "invalid", "record": None}
+    if now - updated > SHORTCUT_JOURNAL_TTL:
+        return {"state": "expired", "record": None}
+    state_name = "check_device" if phase in ("profile_commit", "device_commit", "check_device") else "resume"
+    return {"state": state_name, "record": dict(record)}
+
+
+def load_shortcut_journal():
+    """Missing means no recovery. Corrupt, unknown or stale journals fail closed."""
+    path = state.path(SHORTCUT_JOURNAL)
+    try:
+        with open(path, "rb") as f:
+            saved = json.load(f)
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError, TypeError):
+        return {"state": "invalid", "record": None}
+    return _shortcut_journal_info(saved)
+
+
+def shortcut_journal_view(loaded):
+    """Only non-identifying progress is exposed to the local page/command API."""
+    if not loaded:
+        return None
+    record = loaded.get("record")
+    view = {"state": loaded.get("state", "invalid")}
+    if record:
+        view.update(phase=record["phase"], stage_id=record["stage_id"], status=record["status"],
+                    completed=len(record["completed"]), updated=record["updated"],
+                    cellular_started=record["cellular_started"])
+    return view
+
+
 # A task's title as it runs, once done and once failed (owner, 1.4.0-alpha.1: "Installing LiveContainer" stayed over
 # "LocalDevVPN is not connected"): short, and what happened. The page puts them through its catalogs.
 ENDS = (
@@ -282,17 +344,25 @@ class App:
         if not reading:
             flow.adopt_lab_pairing()
         self.pending_records = {}
+        self.shortcut_recovery = load_shortcut_journal() if not reading else None
+        self.shortcut_checkpoint = self.shortcut_recovery.get("record") if self.shortcut_recovery else None
         self.i = self._fresh_inner()
+        self.i["shortcut_recovery"] = shortcut_journal_view(self.shortcut_recovery)
         if not reading:
             task = stopped_task()
             if task:
+                task["shortcut_recovery"] = shortcut_journal_view(self.shortcut_recovery)
+                retry = task.get("retry")
+                if (isinstance(retry, dict) and retry.get("shortcut_control") is True) or \
+                        (self.shortcut_recovery and self.shortcut_recovery.get("state") != "resume"):
+                    task["retry"] = None
                 self.i["task"] = task
             prune_files()
 
     def _fresh_inner(self):
         i = {"setup": {"vpn": None, "paired": False, "devmode": None, "signed_in": False, "email": "", "name": "",
                        "team": "", "team_name": "", "free": None, "udid": "", "device_name": ""},
-             "task": None, "question": None, "next_id": 0, "pairing_code": "", "pairing_waiting": False,
+             "task": None, "shortcut_recovery": None, "question": None, "next_id": 0, "pairing_code": "", "pairing_waiting": False,
              "catalog": store.cached_catalog(), "sources": store.sources(), "refreshing": False,
              "device_apps": saved_device_apps(), "device_checked": False, "app_ids": None, "self_update": None, "updated": None,
              "news": store.cached_news(), "lc_apps": lcapps.saved(), "imported": None, "catalog_rev": 0,
@@ -353,7 +423,7 @@ class App:
             return {"version": VERSION, "app_name": ashell.app_name(), "languages": ashell.languages(),
                     "ios": ashell.ios_version(),
                     "boot": boot_id(), "modules_rev": self.modules.rev, "setup": {k: v for k, v in i["setup"].items() if k != "udid"},
-                    "task": i["task"],
+                    "task": i["task"], "shortcut_recovery": i["shortcut_recovery"],
                     "question": i["question"], "pairing_code": i["pairing_code"],
                     "pairing_waiting": i["pairing_waiting"], "settings": state.settings(), "installed": entries, "other_apps": other,
                     "updates": updates, "device_apps": i["device_apps"], "app_ids": i["app_ids"],
@@ -367,6 +437,92 @@ class App:
                     "link": {k: v for k, v in i["link"].items() if k != "read"} if i["link"] else None,
                     # An IPA Add IPA downloaded from a link, for its page (feature 8).
                     "added": i["added"]}
+
+    def _write_shortcut_checkpoint(self, phase=None, status=None, stage_id=None, entry=None, done=False):
+        """Atomically save only task progress hashes and protocol state."""
+        with self.lock:
+            record = self.shortcut_checkpoint
+            if record is None:
+                return
+            record = dict(record)
+            if phase is not None:
+                record["phase"] = phase
+            if status is not None:
+                record["status"] = status
+            if stage_id is not None:
+                record["stage_id"] = stage_id
+            if entry is not None:
+                record["current"] = _shortcut_app_hash(entry.bundle_id)
+                if done:
+                    completed = list(record["completed"])
+                    if record["current"] not in completed:
+                        completed.append(record["current"])
+                    record["completed"] = completed
+                    record["current"] = ""
+            record["updated"] = int(time.time())
+            try:
+                state.write_private(state.path(SHORTCUT_JOURNAL), json.dumps(record, separators=(",", ":")))
+            except OSError as error:
+                log("shortcut: could not write recovery journal: %s" % error)
+                raise TaskError("Could not update the cellular Shortcut recovery record.") from error
+            self.shortcut_checkpoint = record
+            self.shortcut_recovery = _shortcut_journal_info(record)
+            self.i["shortcut_recovery"] = shortcut_journal_view(self.shortcut_recovery)
+
+    def _begin_shortcut_checkpoint(self, cellular_started):
+        """Start a new process-local task, carrying forward only verified completed app hashes."""
+        previous = self.shortcut_checkpoint if self.shortcut_recovery and \
+            self.shortcut_recovery.get("state") == "resume" else None
+        now = int(time.time())
+        record = {"version": SHORTCUT_JOURNAL_VERSION, "created": now, "updated": now, "phase": "preparing",
+                  "stage_id": 0, "status": "", "cellular_started": bool(cellular_started or
+                  (previous and previous.get("cellular_started"))),
+                  "completed": list(previous.get("completed", [])) if previous else [], "current": ""}
+        self.shortcut_checkpoint = record
+        self.shortcut_recovery = _shortcut_journal_info(record)
+        self.i["shortcut_recovery"] = shortcut_journal_view(self.shortcut_recovery)
+        try:
+            state.write_private(state.path(SHORTCUT_JOURNAL), json.dumps(record, separators=(",", ":")))
+        except OSError as error:
+            self.shortcut_checkpoint = None
+            self.shortcut_recovery = {"state": "invalid", "record": None}
+            self.i["shortcut_recovery"] = shortcut_journal_view(self.shortcut_recovery)
+            log("shortcut: could not start recovery journal: %s" % error)
+            raise TaskError("Could not update the cellular Shortcut recovery record.") from error
+
+    def _shortcut_phase(self, phase, entry=None):
+        if self.shortcut_control():
+            self._write_shortcut_checkpoint(phase=phase, entry=entry)
+
+    def _shortcut_done(self, entry):
+        if self.shortcut_control():
+            self._write_shortcut_checkpoint(phase="preparing", status="", entry=entry, done=True)
+
+    def _finish_shortcut_checkpoint(self):
+        """Keep unsafe device commits for inspection, or a pending radio restore; clear ordinary endings."""
+        record = self.shortcut_checkpoint
+        if record is None:
+            return
+        if record["phase"] in ("profile_commit", "device_commit"):
+            self._write_shortcut_checkpoint(phase="check_device", status="")
+        elif record["phase"] == "restore_cellular" and netinfo.wifi_joined() is False and \
+                netinfo.cellular_up() is not True:
+            self._write_shortcut_checkpoint(status="AIRPLANE_OFF")
+        else:
+            self._clear_shortcut_checkpoint()
+
+    def _clear_shortcut_checkpoint(self):
+        try:
+            os.remove(state.path(SHORTCUT_JOURNAL))
+        except FileNotFoundError:
+            pass
+        except OSError as error:
+            log("shortcut: could not clear recovery journal: %s" % error)
+            return False
+        self.shortcut_checkpoint = None
+        self.shortcut_recovery = None
+        self.i["shortcut_recovery"] = None
+        return True
 
     def catalog(self):
         with self.lock:
@@ -439,6 +595,11 @@ class App:
         message ends the task, its error too (with why when iOS stopped
         a-Shell meanwhile). `renew`: once more after a new sign-in when
         Apple ended the saved one (`run_job`)."""
+        asked = retry if isinstance(retry, dict) else {}
+        shortcut_control = asked.get("shortcut_control") is True
+        if shortcut_control and self.shortcut_recovery and self.shortcut_recovery.get("state") != "resume":
+            log("task: %s refused: Shortcut recovery needs an app/device check" % title)
+            return False
         if not self.busy_lock.acquire(blocking=False):
             log("task: %s refused: another task is running" % title)
             return False
@@ -448,10 +609,11 @@ class App:
             self.cancelled.clear()
             remembered = time.monotonic() < self.mobile_until and self.page_task(retry) and \
                 netinfo.wifi_joined() is False
-            asked = retry if isinstance(retry, dict) else {}
-            shortcut_control = asked.get("shortcut_control") is True
             cellular_started = shortcut_control and netinfo.wifi_joined() is False and netinfo.cellular_up() is True
             try:
+                if title == "Refreshing all apps" and not shortcut_control and self.shortcut_recovery:
+                    if not self._clear_shortcut_checkpoint():
+                        raise TaskError("Could not update the cellular Shortcut recovery record.")
                 with self.lock:
                     # "action": what the page asked for (its Picture in Picture follows pair and lc_install_local);
                     # "app": the app it is about, whose icon the page shows with the task.
@@ -469,6 +631,8 @@ class App:
                 log("task: start %s" % title)
                 summary = False
                 try:
+                    if shortcut_control:
+                        self._begin_shortcut_checkpoint(cellular_started)
                     result, error = (self.run_job(job) if renew else job(self)), None
                 except Summary as e:
                     result, error, summary = None, str(e), True
@@ -487,6 +651,11 @@ class App:
                         restore = "Could not restore cellular access: %s" % (str(e) or type(e).__name__)
                         log("network: %s" % restore)
                         error = ("%s\n%s" % (error, restore)).strip() if error else restore
+                if shortcut_control:
+                    try:
+                        self._finish_shortcut_checkpoint()
+                    except Exception as e:
+                        log("shortcut: could not finish recovery journal: %s" % (str(e) or type(e).__name__))
                 mark_task(None, None)
                 # Before the next task can start: IPAs this one left unneeded.
                 prune_files()
@@ -682,6 +851,8 @@ class App:
                 t["shortcut_stage_id"] = int(t.get("shortcut_stage_id", 0)) + 1
                 t["shortcut_status"] = SHORTCUT_WAITS[kind]
                 stage_id = t["shortcut_stage_id"]
+                self._write_shortcut_checkpoint(phase="restore_cellular" if cleanup else "network_wait",
+                                                status=t["shortcut_status"], stage_id=stage_id)
             else:
                 stage_id = None
         deadline = time.monotonic() + SHORTCUT_WAIT_TIMEOUT if shortcut else None
@@ -716,6 +887,11 @@ class App:
                     if shortcut:
                         t["shortcut_status"] = ""
                         t.pop("shortcut_resume_stage_id", None)
+                        phase = self.shortcut_checkpoint.get("phase") if self.shortcut_checkpoint else None
+                        if phase == "network_wait":
+                            self._write_shortcut_checkpoint(phase="preparing", status="")
+                        else:
+                            self._write_shortcut_checkpoint(status="")
 
     def wait_check(self):
         """The page's Check: the wait the task is in looks at once."""
@@ -2040,6 +2216,7 @@ class App:
                     return _bounded(lambda: services.installed_apps(session), 12, "no app list")
 
                 try:
+                    self._shortcut_phase("device_commit", entry)
                     install.install_signed(session, prepared.path, entry, status, confirm if absent else None)
                 finally:
                     if submitted:
@@ -2082,6 +2259,7 @@ class App:
             old = " Delete its old copy." if moved else ""
             for then in ready.after:
                 then()
+            self._shortcut_done(entry)
             return "%s is installed.%s%s%s" % (entry.name, old, memory, trust)
         finally:
             self.uncancellable = False
@@ -2135,17 +2313,24 @@ class App:
 
     def refresh_all(self):
         entries = install.installed()
-        if not entries:
+        already = []
+        if self.shortcut_control() and self.shortcut_checkpoint:
+            completed = set(self.shortcut_checkpoint["completed"])
+            already = [e for e in entries if _shortcut_app_hash(e.bundle_id) in completed]
+            entries = [e for e in entries if _shortcut_app_hash(e.bundle_id) not in completed]
+        if not entries and not already:
             return "No apps to refresh."
-        return self.refresh(entries)
+        return self.refresh(entries, already)
 
-    def refresh(self, entries):
+    def refresh(self, entries, already=()):
         """Each app with what signed it (signer_of): the Apple ID's apps by
         refresh_apple, the certificates' by refresh_enterprise; a signer that
         cannot be reached leaves its apps as they are and the others go on.
         One line for all, in the page's language (S31): a Shortcut shows it,
         nothing before it (Summary)."""
         report, certs, groups = Report(), enterprise.load_all(), {}
+        for e in already:
+            report.done(e)
         for e in entries:
             groups.setdefault(self.signer_of(e, certs), []).append(e)
         for signer, group in groups.items():
@@ -2205,19 +2390,23 @@ class App:
         if report.cancelled:
             report.left(entries, CANCELLED)
             return
+        self._shortcut_phase("profile_commit")
         results = install.install_profiles(lambda: job.session, fetched, self.step)
-        saved, more = install.installed(), []
+        saved, more, completed = install.installed(), [], []
         for e, r in zip(entries, results):
             if r[0] == "ok":
                 log("refresh: %s: new profiles installed, nothing signed again" % e.name)
                 for s in saved:
                     if s.bundle_id == e.bundle_id:
                         s.expires, s.cert_serial = r[1], r[2]
-                report.done(e)
+                completed.append(e)
             elif not any(x is e for x, _ in slow):
                 log("refresh: %s: its new profiles were not installed (%s): signed again" % (e.name, r[1]))
                 more.append((e, r[2]))
         install.save_installed(saved)
+        for e in completed:
+            self._shortcut_done(e)
+            report.done(e)
         log("refresh: %d app(s) by new profiles in %.1f s" % (len(report.ok), time.monotonic() - started))
         if job.cellular:
             # Apple is out of reach in Airplane Mode: these wait for Wi-Fi.

@@ -1126,5 +1126,6 @@
  "Edit Bundle ID": "Editar Bundle ID",
  "Only certificate signing uses this value; Apple ID signing ignores it.": "Solo la firma con certificado usa este valor; la firma con Apple ID lo ignora.",
  "The selected certificate profile must allow this Bundle ID.": "El perfil de certificado seleccionado debe permitir este Bundle ID.",
- "Enter a valid Bundle ID, such as com.example.app.": "Ingresa un Bundle ID válido, como com.example.app."
+ "Enter a valid Bundle ID, such as com.example.app.": "Ingresa un Bundle ID válido, como com.example.app.",
+ "Could not update the cellular Shortcut recovery record.": "No se pudo actualizar el registro de recuperación del atajo de renovación por datos móviles."
 }

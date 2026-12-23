@@ -499,6 +499,10 @@ def follow_there(r, request, failing, shortcut=False):
         if shortcut and not task:
             say("FAILED|BariStore no longer has the Shortcut task state.")
             return 0
+        recovery = snapshot.get("shortcut_recovery") or {}
+        if shortcut and task and task.get("done") and recovery.get("state") not in (None, "resume"):
+            say("CHECK_DEVICE")
+            return 0
         if shortcut and task:
             status = task.get("shortcut_status")
             if status:
@@ -573,8 +577,7 @@ def refresh_command(args, there, busy):
 
 
 def refresh_shortcut(there, busy):
-    """Start or continue a refresh in the live Store. A status is returned to
-    Shortcuts; the next invocation acknowledges the current task/stage IDs."""
+    """Start, acknowledge a live stage, or safely rebuild an interrupted task."""
     from . import app
     failing = app.ended("Refreshing all apps", False)
     if there is None:
@@ -598,6 +601,33 @@ def refresh_shortcut(there, busy):
                 say("FAILED|BariStore could not resume the current network stage.")
                 return 0
     else:
+        snapshot = there.ask("api/state?hidden", timeout=4)
+        if not isinstance(snapshot, dict) or "shortcut_recovery" not in snapshot:
+            say("CHECK_DEVICE")
+            return 0
+        recovery = snapshot.get("shortcut_recovery")
+        if recovery is not None and not isinstance(recovery, dict):
+            say("CHECK_DEVICE")
+            return 0
+        recovery = recovery or {}
+        if recovery:
+            if recovery.get("state") != "resume":
+                say("CHECK_DEVICE")
+                return 0
+            from .pairing import netinfo
+            wifi, cellular = netinfo.wifi_joined(), netinfo.cellular_up()
+            if wifi is None:
+                say("CHECK_NETWORK")
+                return 0
+            if wifi is False and cellular is False:
+                if recovery.get("cellular_started") is True:
+                    say("AIRPLANE_OFF")
+                else:
+                    say("CHECK_NETWORK")
+                return 0
+            if wifi is False and cellular is not True:
+                say("CHECK_NETWORK")
+                return 0
         answer = there.ask("api/action", {"action": "refresh_all", "command": True,
                                            "shortcut_control": True}, timeout=8)
         if (answer or {}).get("ok") is not True:

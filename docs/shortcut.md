@@ -78,14 +78,26 @@ Put it in a **Repeat 100 Times** block. After each command, branch on its text r
 | `AIRPLANE_OFF` | Set Airplane Mode **Off**, then run the same command again. This also restores cellular service before an error or cancellation is reported. |
 | `VPN_CONNECT` | Set VPN to **Connect** for the loopback VPN, then run the same command again. |
 | `NEEDS_APP` | Open BariStore, answer the question on its page, then run this Shortcut again. |
+| `CHECK_NETWORK` | Wait until Wi-Fi or cellular connectivity can be determined, then run the Shortcut again. |
+| `CHECK_DEVICE` | Open BariStore and check the installed apps on the device before starting another refresh. |
 | `DONE|…` or `FAILED|…` | Show the result as a notification and stop the Shortcut. |
 
 The task checks that a requested network transition actually happened before it resumes. Start with Airplane Mode off,
-cellular data available, and Wi-Fi disconnected. Keep BariStore open in a-Shell; the command does not start a second
-refresh when its existing task is still running. If the Shortcut is stopped after a radio change, run it again to
-continue the pending stage. If BariStore itself was closed or its process was terminated, the in-memory task cannot
-resume; turn Airplane Mode off manually before starting a new refresh. The ordinary `baristore refresh` flow above is
-unchanged and still needs Wi-Fi with the loopback VPN.
+cellular data available, and Wi-Fi disconnected. Keep BariStore open in a-Shell; while its task is alive, running the
+Shortcut again acknowledges only that task's current stage ID.
+
+If a-Shell/BariStore is interrupted, the old Python task, Apple session, and stage acknowledgement do not resume. A
+small private journal lets a new invocation start a fresh task and skip apps whose completion was already recorded.
+The journal stores only phase/status data and SHA-256 app-identity hashes, never credentials, tokens, IPAs, or runtime
+objects; it expires after 7 days. If cellular service is down after an interrupted run that had started on cellular,
+the Shortcut returns `AIRPLANE_OFF` first so connectivity can be restored before a fresh refresh. If network state is
+unknown, it returns `CHECK_NETWORK`.
+
+An interruption during a profile or device installation commit is ambiguous: BariStore will return `CHECK_DEVICE`
+instead of replaying that operation. Open the app, inspect the device's installed apps, and use the ordinary **Refresh
+all** action to deliberately restart. A corrupt, unsupported, or expired journal also requires that check. The
+ordinary `baristore refresh` flow above is unchanged and still needs Wi-Fi with the loopback VPN. This recovery reduces
+rework after interruption; it does not make iOS run BariStore fully unattended in the background.
 
 ### Optional progress and Wi-Fi wait
 

@@ -1063,5 +1063,6 @@
  "Edit Bundle ID": "編輯 Bundle ID",
  "Only certificate signing uses this value; Apple ID signing ignores it.": "此值僅用於憑證簽署；Apple ID 簽署會忽略它。",
  "The selected certificate profile must allow this Bundle ID.": "所選憑證描述檔必須允許使用此 Bundle ID。",
- "Enter a valid Bundle ID, such as com.example.app.": "請輸入有效的 Bundle ID，例如 com.example.app。"
+ "Enter a valid Bundle ID, such as com.example.app.": "請輸入有效的 Bundle ID，例如 com.example.app。",
+ "Could not update the cellular Shortcut recovery record.": "無法更新行動網路續簽捷徑的復原記錄。"
 }

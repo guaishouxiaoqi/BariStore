@@ -1170,5 +1170,6 @@
  "Edit Bundle ID": "تعديل Bundle ID",
  "Only certificate signing uses this value; Apple ID signing ignores it.": "تُستخدم هذه القيمة لتوقيع الشهادة فقط؛ أما التوقيع باستخدام Apple ID فيتجاهلها.",
  "The selected certificate profile must allow this Bundle ID.": "يجب أن يسمح ملف تعريف الشهادة المحدد باستخدام Bundle ID هذا.",
- "Enter a valid Bundle ID, such as com.example.app.": "أدخل Bundle ID صالحًا، مثل com.example.app."
+ "Enter a valid Bundle ID, such as com.example.app.": "أدخل Bundle ID صالحًا، مثل com.example.app.",
+ "Could not update the cellular Shortcut recovery record.": "تعذّر تحديث سجل استعادة اختصار التجديد عبر الشبكة الخلوية."
 }

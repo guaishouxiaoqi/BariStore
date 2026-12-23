@@ -1063,5 +1063,6 @@
  "Edit Bundle ID": "Bundle IDを編集",
  "Only certificate signing uses this value; Apple ID signing ignores it.": "この値を使うのは証明書での署名のみです。Apple IDでの署名では無視されます。",
  "The selected certificate profile must allow this Bundle ID.": "選択した証明書プロファイルで、このBundle IDが許可されている必要があります。",
- "Enter a valid Bundle ID, such as com.example.app.": "com.example.appのような有効なBundle IDを入力してください。"
+ "Enter a valid Bundle ID, such as com.example.app.": "com.example.appのような有効なBundle IDを入力してください。",
+ "Could not update the cellular Shortcut recovery record.": "モバイル通信での更新ショートカットの復旧記録を更新できませんでした。"
 }

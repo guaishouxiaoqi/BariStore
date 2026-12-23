@@ -1530,6 +1530,14 @@ class NetCase(unittest.TestCase):
     def setUp(self):
         from baristore.device import jit, session
         from baristore.pairing import netinfo
+        for name in (app_mod.SHORTCUT_JOURNAL, "task-running"):
+            try:
+                os.remove(state.path(name))
+            except OSError:
+                pass
+        self.addCleanup(lambda: [os.remove(state.path(name)) for name in
+                                 (app_mod.SHORTCUT_JOURNAL, "task-running")
+                                 if os.path.exists(state.path(name))])
         self.net = {"wifi": False, "cellular": True, "vpn": True}
         names = [(netinfo, "wifi_joined", lambda: self.net["wifi"]),
                  (netinfo, "cellular_up", lambda: self.net["cellular"]),
@@ -1609,6 +1617,137 @@ class MobileData(NetCase):
             run.assert_not_called()
             say.assert_called_with("STATUS: FAILED")
 
+    def test_shortcut_journal_validation_and_corrupt_file_fail_closed(self):
+        now = int(time.time())
+        record = {"version": app_mod.SHORTCUT_JOURNAL_VERSION, "created": now, "updated": now,
+                  "phase": "preparing", "stage_id": 2, "status": "", "cellular_started": True,
+                  "completed": ["a" * 64], "current": ""}
+        self.assertEqual(app_mod._shortcut_journal_info(record, now)["state"], "resume")
+        for patch in ({"version": 99}, {"stage_id": True}, {"current": "not-a-hash"},
+                      {"completed": ["a" * 64, "a" * 64]}, {"status": "UNKNOWN"}):
+            bad = dict(record, **patch)
+            self.assertEqual(app_mod._shortcut_journal_info(bad, now)["state"], "invalid")
+        expired_at = now - app_mod.SHORTCUT_JOURNAL_TTL - 1
+        expired = dict(record, created=expired_at, updated=expired_at)
+        self.assertEqual(app_mod._shortcut_journal_info(expired, now)["state"], "expired")
+        with open(state.path(app_mod.SHORTCUT_JOURNAL), "wb") as f:
+            f.write(b"{not json")
+        self.assertEqual(app_mod.load_shortcut_journal()["state"], "invalid")
+
+    def test_shortcut_process_rebuild_carries_only_completed_hashes(self):
+        a = self.app
+        a.task_request = {"command": True, "shortcut_control": True}
+        a._begin_shortcut_checkpoint(True)
+        entry = type("Entry", (), {"bundle_id": "com.example.completed"})()
+        a._shortcut_done(entry)
+        a._write_shortcut_checkpoint(phase="network_wait", status="AIRPLANE_ON", stage_id=4)
+        app_mod.mark_task("Refreshing all apps", {"action": "refresh_all", "command": True,
+                                                   "shortcut_control": True})
+
+        restarted = app_mod.App()
+        self.assertTrue(restarted.i["task"]["done"])
+        self.assertIsNone(restarted.i["task"]["retry"])
+        self.assertEqual(restarted.shortcut_recovery["state"], "resume")
+        self.assertEqual(restarted.shortcut_checkpoint["completed"],
+                         [app_mod._shortcut_app_hash(entry.bundle_id)])
+        self.assertTrue(restarted.shortcut_checkpoint["cellular_started"])
+        view = restarted.snapshot()["shortcut_recovery"]
+        self.assertEqual(view["completed"], 1)
+        self.assertNotIsInstance(view["completed"], list)
+        with open(state.path(app_mod.SHORTCUT_JOURNAL), "rb") as f:
+            journal_text = f.read().decode("utf-8")
+        self.assertEqual(os.stat(state.path(app_mod.SHORTCUT_JOURNAL)).st_mode & 0o777, 0o600)
+        self.assertNotIn(entry.bundle_id, journal_text)
+        self.assertNotIn("token", journal_text.lower())
+
+    def test_shortcut_resume_skips_only_persisted_completed_apps(self):
+        from unittest.mock import Mock, patch
+        a = self.app
+        done = type("Entry", (), {"bundle_id": "com.example.done"})()
+        pending = type("Entry", (), {"bundle_id": "com.example.pending"})()
+        a.task_request = {"command": True, "shortcut_control": True}
+        a.shortcut_checkpoint = {"completed": [app_mod._shortcut_app_hash(done.bundle_id)]}
+        a.refresh = Mock(return_value="resumed")
+        with patch.object(app_mod.install, "installed", return_value=[done, pending]):
+            self.assertEqual(a.refresh_all(), "resumed")
+        a.refresh.assert_called_once_with([pending], [done])
+
+    def test_shortcut_old_task_stage_ack_is_stale_after_rebuild(self):
+        a = self.app
+        a._begin_shortcut_checkpoint(True)
+        a._write_shortcut_checkpoint(phase="network_wait", status="AIRPLANE_ON", stage_id=8)
+        old_task_id = "task-before-restart"
+        a._write_shortcut_checkpoint()
+        restarted = app_mod.App()
+        self.assertTrue(restarted.spawn("Refreshing all apps", {"action": "refresh_all", "command": True,
+                                                                  "shortcut_control": True},
+                                         lambda app: app.wait_for("airplane_on", app_mod.WAIT_ON,
+                                                                  lambda: self.net["cellular"] is False)))
+        end = time.monotonic() + 5
+        while (restarted.i["task"] or {}).get("shortcut_status") != "AIRPLANE_ON" and time.monotonic() < end:
+            time.sleep(0.005)
+        task = restarted.snapshot()["task"]
+        self.assertEqual(task["shortcut_stage_id"], 1)
+        self.assertNotEqual(task["shortcut_task_id"], old_task_id)
+        self.assertEqual(restarted.shortcut_resume(old_task_id, 8), "stale")
+        self.net["cellular"] = False
+        self.assertEqual(restarted.shortcut_resume(task["shortcut_task_id"], task["shortcut_stage_id"]), "resumed")
+        end = time.monotonic() + 5
+        while (restarted.i["task"] or {}).get("shortcut_status") != "AIRPLANE_OFF" and \
+                not (restarted.i["task"] or {}).get("done") and time.monotonic() < end:
+            time.sleep(0.005)
+        task = restarted.snapshot()["task"]
+        self.assertEqual(task["shortcut_status"], "AIRPLANE_OFF")
+        self.net["cellular"] = True
+        self.assertEqual(restarted.shortcut_resume(task["shortcut_task_id"], task["shortcut_stage_id"]), "resumed")
+        end = time.monotonic() + 5
+        while restarted.busy() and time.monotonic() < end:
+            time.sleep(0.005)
+        self.assertFalse(restarted.busy())
+
+    def test_shortcut_uncertain_install_commit_requires_device_check(self):
+        a = self.app
+        a.task_request = {"command": True, "shortcut_control": True}
+        a._begin_shortcut_checkpoint(True)
+        for phase in ("profile_commit", "device_commit"):
+            a._write_shortcut_checkpoint(phase=phase)
+            restarted = app_mod.App()
+            self.assertEqual(restarted.shortcut_recovery["state"], "check_device")
+            self.assertFalse(restarted.spawn("Refreshing all apps", {"command": True, "shortcut_control": True},
+                                             lambda app: "must not run"))
+
+    def test_shortcut_recovery_preflight_fails_closed_or_restores_cellular(self):
+        from unittest.mock import patch
+        from baristore import main
+        from baristore.pairing import netinfo
+
+        class Running:
+            def __init__(self, snapshot):
+                self.snapshot = snapshot
+                self.actions = []
+
+            def ask(self, path, request=None, timeout=4):
+                if path == "api/state?hidden":
+                    return self.snapshot
+                self.actions.append(request)
+                return {"ok": True}
+
+        cases = [({"shortcut_recovery": {"state": "check_device"}}, "CHECK_DEVICE", False, False),
+                 ({"shortcut_recovery": {"state": "resume", "cellular_started": False}},
+                  "CHECK_NETWORK", False, False),
+                 ({"shortcut_recovery": {"state": "resume", "cellular_started": True}},
+                  "AIRPLANE_OFF", False, False),
+                 ({}, "CHECK_DEVICE", True, True)]
+        for snapshot, expected, wifi, cellular in cases:
+            running, output = Running(snapshot), []
+            with patch.object(main, "say", side_effect=output.append), \
+                    patch.object(main, "follow_there", return_value=0), \
+                    patch.object(netinfo, "wifi_joined", return_value=wifi), \
+                    patch.object(netinfo, "cellular_up", return_value=cellular):
+                self.assertEqual(main.refresh_shortcut(running, False), 0)
+            self.assertEqual(output, [expected])
+            self.assertEqual(running.actions, [])
+
     def test_status_controlled_shortcut_reuses_the_live_task(self):
         from unittest.mock import patch
         from baristore import main
@@ -1621,7 +1760,8 @@ class MobileData(NetCase):
 
             def ask(self, path, request=None, timeout=4):
                 self.calls.append((path, request))
-                return {"task": self.task, "question": None} if path == "api/state?hidden" else {"ok": True}
+                return {"task": self.task, "question": None, "shortcut_recovery": None} \
+                    if path == "api/state?hidden" else {"ok": True}
 
         for busy, first_action in ((True, "shortcut_resume"), (False, "refresh_all")):
             running, output = Running(), []
@@ -1721,6 +1861,7 @@ class MobileData(NetCase):
         self.assertTrue(task["done"])
         self.assertIn("Cellular test error.", task["error"])
         self.assertTrue(self.net["cellular"])
+        self.assertIsNone(a.shortcut_recovery)
 
     def test_shortcut_resume_timeout_cancels_and_still_restores_cellular(self):
         from unittest.mock import patch
@@ -1759,6 +1900,7 @@ class MobileData(NetCase):
 
         self.assertTrue(task["done"])
         self.assertTrue(self.net["cellular"])
+        self.assertIsNone(a.shortcut_recovery)
 
     def test_unknown_download_size_and_small_files(self):
         show = self.app.downloading()
