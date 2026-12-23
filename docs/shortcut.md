@@ -63,41 +63,40 @@ again."). Apps signed with a certificate need no refresh and are counted apart.
 
 ## Refresh all over cellular
 
-This is a separate, status-driven flow for renewing without Wi-Fi. It requires the BariStore Store page/server to stay
-open in a-Shell while the task runs. In Shortcuts, add **Execute Long Command** (a-Shell) with:
+On BariStore's **Shortcuts** page, use **Import the complete Shortcut** on the cellular-renewal card. BariStore sends the
+packaged `.shortcut` file to Safari from a temporary local address and keeps a-Shell alive while iOS requests it. Open
+the file iOS presents and tap **Add Shortcut**; iOS still requires the user's confirmation. The button imports a real
+Shortcut file, not a set of manual setup steps.
 
-```text
-baristore refresh --shortcut
-```
+The packaged file is the owner's exported Shortcut, copied unchanged (SHA-256
+`727ea8b75b0d4ada87a82470c6e9845d1e660fa4f24a8162b2cd23eacf043085`). Its existing 31 actions and **Repeat 70 Times**
+block are retained, including its two Shadowrocket App Intents and Airplane Mode actions. The file has no readable VPN
+profile name: its App Intent parameters do not identify which tunnel Shadowrocket will start. Confirm the chosen tunnel
+on the iPhone before using the renewal flow; BariStore does not replace or rewrite those intents.
 
-Put it in a **Repeat 100 Times** block. After each command, branch on its text result:
+This is a separate, status-driven flow for renewing without Wi-Fi. Keep BariStore's Store page/server open in a-Shell
+while the task runs. The Shortcut repeatedly invokes `baristore refresh --shortcut` and acts on the returned stages:
 
-| Result | Shortcut action, then continue |
+| Result | Expected action |
 | --- | --- |
-| `AIRPLANE_ON` | Set Airplane Mode **On**, then run `baristore refresh --shortcut` again. |
-| `AIRPLANE_OFF` | Set Airplane Mode **Off**, then run the same command again. This also restores cellular service before an error or cancellation is reported. |
-| `VPN_CONNECT` | Set VPN to **Connect** for the loopback VPN, then run the same command again. |
-| `NEEDS_APP` | Open BariStore, answer the question on its page, then run this Shortcut again. |
-| `CHECK_NETWORK` | Wait until Wi-Fi or cellular connectivity can be determined, then run the Shortcut again. |
-| `CHECK_DEVICE` | Open BariStore and check the installed apps on the device before starting another refresh. |
-| `DONE|…` or `FAILED|…` | Show the result as a notification and stop the Shortcut. |
+| `AIRPLANE_ON` / `AIRPLANE_OFF` | The exported Shortcut toggles Airplane Mode as directed. |
+| `VPN_CONNECT` | The exported Shadowrocket App Intent runs; verify the selected tunnel on-device. |
+| `NEEDS_APP` | Answer the question in BariStore, then run the Shortcut again. |
+| `DONE|…` / `FAILED|…` | Terminal result. |
+| `CHECK_NETWORK` / `CHECK_DEVICE` | **No explicit branch exists in this exported file.** Stop the Shortcut. For `CHECK_NETWORK`, restore a known network state before retrying. For `CHECK_DEVICE`, inspect installed apps in BariStore and deliberately restart with ordinary **Refresh all**. |
 
-The task checks that a requested network transition actually happened before it resumes. Start with Airplane Mode off,
-cellular data available, and Wi-Fi disconnected. Keep BariStore open in a-Shell; while its task is alive, running the
-Shortcut again acknowledges only that task's current stage ID.
+The missing `CHECK_*` branches mean this unmodified export is not yet verified for every interruption/recovery path. The
+normal flow also needs an iPhone check that the Shadowrocket intent selects the intended tunnel and that iOS accepts the
+Airplane Mode actions. Start with Airplane Mode off, cellular data available, and Wi-Fi disconnected. The import button
+does not silently add the Shortcut or remove iOS's confirmation screen.
 
-If a-Shell/BariStore is interrupted, the old Python task, Apple session, and stage acknowledgement do not resume. A
-small private journal lets a new invocation start a fresh task and skip apps whose completion was already recorded.
-The journal stores only phase/status data and SHA-256 app-identity hashes, never credentials, tokens, IPAs, or runtime
-objects; it expires after 7 days. If cellular service is down after an interrupted run that had started on cellular,
-the Shortcut returns `AIRPLANE_OFF` first so connectivity can be restored before a fresh refresh. If network state is
-unknown, it returns `CHECK_NETWORK`.
-
-An interruption during a profile or device installation commit is ambiguous: BariStore will return `CHECK_DEVICE`
-instead of replaying that operation. Open the app, inspect the device's installed apps, and use the ordinary **Refresh
-all** action to deliberately restart. A corrupt, unsupported, or expired journal also requires that check. The
-ordinary `baristore refresh` flow above is unchanged and still needs Wi-Fi with the loopback VPN. This recovery reduces
-rework after interruption; it does not make iOS run BariStore fully unattended in the background.
+The task checks that a requested network transition actually happened before it resumes. If a-Shell/BariStore is
+interrupted, the old Python task, Apple session, and stage acknowledgement do not resume. A private journal lets a fresh
+invocation skip apps whose completion was already recorded; it stores phase/status data and SHA-256 app-identity hashes,
+not credentials, tokens, IPAs, or runtime objects, and expires after 7 days. If cellular service is down after an
+interrupted run that started on cellular, BariStore returns `AIRPLANE_OFF` first. An interruption during an install
+commit returns `CHECK_DEVICE` rather than replaying the operation. The ordinary `baristore refresh` flow remains
+unchanged and still needs Wi-Fi with the loopback VPN; persistence does not make iOS run BariStore fully unattended.
 
 ### Optional progress and Wi-Fi wait
 

@@ -7,6 +7,7 @@ Shortcut's task taken by the running store only while it is in front.
     python3 -I tests/test_web.py"""
 
 import http.client
+import hashlib
 import json
 import os
 import plistlib
@@ -14,6 +15,7 @@ import socket
 import sys
 import threading
 import time
+import urllib.parse
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -196,7 +198,10 @@ class Web(unittest.TestCase):
                 "Continuing will turn off the previous Extended Virtual Addressing setting.",
                 "Continue without Extended Virtual Addressing", "Refresh all over cellular",
                 "The Shortcut reads each returned status and changes Airplane Mode. Keep BariStore open in a-Shell.",
-                "Repeat the same command after each status; connect VPN for VPN_CONNECT. Finish on DONE or FAILED. For NEEDS_APP, answer in BariStore and run the Shortcut again.")
+                "Repeat the same command after each status; connect VPN for VPN_CONNECT. Finish on DONE or FAILED. For NEEDS_APP, answer in BariStore and run the Shortcut again.",
+                "Import the complete Shortcut", "Open the file in iOS and tap Add Shortcut to add it.",
+                "The Shortcut file is not available in this build.", "Safari did not request the file. Try again.",
+                "Downloaded. Open the file and tap Add Shortcut.")
         for code in ("ar", "es", "fr", "ja", "pt", "ru", "tr", "zh", "zh-Hant"):
             with open(os.path.join(os.path.dirname(__file__), "..", "baristore", "lang", code + ".json"),
                       encoding="utf-8") as f:
@@ -233,6 +238,49 @@ class Web(unittest.TestCase):
         r, data = self.request("GET", "/%s/api/ping" % KEY)
         self.assertEqual(json.loads(data)["busy"], False)
         self.assertTrue(self.web.answers())
+
+    def test_import_cellular_shortcut_shares_the_exact_export_with_safari(self):
+        from unittest.mock import patch
+
+        path = os.path.join(os.path.dirname(app_mod.__file__), "cellular-renewal.shortcut")
+        with open(path, "rb") as f:
+            expected = f.read()
+        self.assertEqual(hashlib.sha256(expected).hexdigest(),
+                         "727ea8b75b0d4ada87a82470c6e9845d1e660fa4f24a8162b2cd23eacf043085")
+        steps, ended = [], []
+        app = app_mod.App()
+        app.step = steps.append
+        app.check_cancel = lambda: None
+
+        def open_safari(url):
+            self.assertTrue(url.endswith("/cellular-renewal.shortcut"))
+            route = urllib.parse.urlsplit(url).path
+            response, body = self.request("GET", route)
+            self.assertEqual((response.status, response.getheader("Content-Type")),
+                             (200, "application/octet-stream"))
+            self.assertEqual(response.getheader("Content-Disposition"),
+                             'attachment; filename="cellular-renewal.shortcut"')
+            self.assertEqual(body, expected)
+            return True
+
+        app.open_app = open_safari
+
+        class ImmediateTimer:
+            def __init__(self, delay, callback):
+                self.delay, self.callback = delay, callback
+
+            def start(self):
+                self.callback()
+
+        def keep_running(seconds):
+            self.assertEqual(seconds, app_mod.SAFARI_WAIT)
+            return lambda: ended.append(True)
+
+        with patch.object(app_mod.threading, "Timer", ImmediateTimer):
+            message = app.import_cellular_shortcut(keep_running)
+        self.assertEqual(message, "Downloaded. Open the file and tap Add Shortcut.")
+        self.assertEqual(steps, ["Opening Safari", "Waiting for Safari"])
+        self.assertEqual(ended, [True])
 
     def test_file_chunks(self):
         src = os.path.join(helpers.scratch("web"), "A.ipa")
