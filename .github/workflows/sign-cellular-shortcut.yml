@@ -1,0 +1,30 @@
+name: Sign cellular-renewal Shortcut
+
+on:
+  push:
+    branches: [cellular-shortcut-fix]
+    paths:
+      - "tests/fixtures/cellular-renewal.workflow.shortcut"
+      - ".github/workflows/sign-cellular-shortcut.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sign:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Sign with Apple's Shortcuts command
+        run: |
+          mkdir -p "$RUNNER_TEMP/signed"
+          shortcuts sign --mode anyone \
+            --input tests/fixtures/cellular-renewal.workflow.shortcut \
+            --output "$RUNNER_TEMP/signed/cellular-renewal.shortcut"
+          test "$(head -c 4 "$RUNNER_TEMP/signed/cellular-renewal.shortcut")" = "AEA1"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cellular-renewal-signed-shortcut
+          path: ${{ runner.temp }}/signed/cellular-renewal.shortcut
+          if-no-files-found: error
