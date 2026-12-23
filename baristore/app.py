@@ -33,7 +33,6 @@ MOBILE_KEPT = 600       # seconds the answer "Continue on mobile data" is kept a
 WAIT_POLL = 1.0         # seconds between looks at the network in a wait
 VPN_BACK = 15           # seconds the loopback VPN is waited for silently after Airplane Mode changes
 SHORTCUT_WAIT_TIMEOUT = 120  # a status-controlled Shortcut has this long to act on a network stage
-SHORTCUT_RESUME_TIMEOUT = 30  # the command waits this long for iOS to apply the requested network change
 SHORTCUT_WAITS = {"airplane_on": "AIRPLANE_ON", "airplane_off": "AIRPLANE_OFF",
                   "airplane_restore": "AIRPLANE_OFF", "vpn": "VPN_CONNECT"}
 SHORTCUT_JOURNAL = "shortcut-refresh.json"
@@ -508,6 +507,11 @@ class App:
         elif record["phase"] == "restore_cellular" and netinfo.wifi_joined() is False and \
                 netinfo.cellular_up() is not True:
             self._write_shortcut_checkpoint(status="AIRPLANE_OFF")
+            with self.lock:
+                task = self.i["task"]
+                if task and task.get("shortcut_control"):
+                    task["shortcut_status"] = "AIRPLANE_OFF"
+                    task["shortcut_reported_stage_id"] = 0
         else:
             self._clear_shortcut_checkpoint()
 
@@ -535,7 +539,7 @@ class App:
         if self.i["task"] is None:
             self.i["task"] = {"title": "", "step": "", "progress": None, "error": "", "done": False, "retry": None,
                               "next": None, "shortcut_control": False, "shortcut_task_id": "",
-                              "shortcut_stage_id": 0, "shortcut_status": ""}
+                              "shortcut_stage_id": 0, "shortcut_status": "", "shortcut_reported_stage_id": 0}
         return self.i["task"]
 
     def step(self, text, cancel=True):
@@ -626,7 +630,8 @@ class App:
                                       "app": _text(asked.get("bundle_id")) or _text(asked.get("key")),
                                       "shortcut_control": shortcut_control,
                                       "shortcut_task_id": os.urandom(16).hex() if shortcut_control else "",
-                                      "shortcut_stage_id": 0, "shortcut_status": ""}
+                                      "shortcut_stage_id": 0, "shortcut_status": "",
+                                      "shortcut_reported_stage_id": 0}
                 mark_task(title, retry)
                 log("task: start %s" % title)
                 summary = False
@@ -804,7 +809,8 @@ class App:
         Mode plus loopback VPN path. Try again looks for Wi-Fi
         again, Cancel ends the task. JIT in Airplane Mode asks nothing: the
         device is reached as it is. Ordinary Shortcuts, commands and the page's
-        own checks ask for Wi-Fi; `--shortcut` uses status-controlled waits.
+        own checks ask for Wi-Fi; `--shortcut-start`/`--shortcut-poll` use
+        status-controlled waits while the store-side worker keeps checking readiness.
         Pairing needs Wi-Fi too (it does not come here)."""
         if self.on_mobile_data is not None:
             return self.on_mobile_data
@@ -836,8 +842,9 @@ class App:
         """A wait the user acts on (`kind`: airplane_on, airplane_off, vpn; the
         page shows `step` with Check): until `ready()` (looked at every
         WAIT_POLL seconds) or the page's Check, which says True. A controlled
-        Shortcut sees a stage and resumes this same task after changing the
-        network. `cleanup` ignores a prior Cancel while restoring cellular."""
+        Shortcut sees each stage, but the worker itself keeps checking readiness
+        while the Shortcut makes the change. `cleanup` ignores a prior Cancel
+        while restoring cellular."""
         shortcut = self.shortcut_control() and kind in SHORTCUT_WAITS
         if shortcut and ready():
             self.step(step, cancel=not cleanup)
@@ -869,12 +876,6 @@ class App:
                     self.checked.clear()
                     if cleanup:
                         continue
-                    with self.lock:
-                        t = self.i["task"]
-                        resumed = bool(shortcut and t and t.get("shortcut_stage_id") == stage_id and
-                                       t.pop("shortcut_resume_stage_id", None) == stage_id)
-                    if resumed:
-                        return False
                     if not cleanup:
                         self.check_cancel()
                     log("network: Check: %s" % kind)
@@ -886,7 +887,6 @@ class App:
                     t["wait"], t["note"] = "", ""
                     if shortcut:
                         t["shortcut_status"] = ""
-                        t.pop("shortcut_resume_stage_id", None)
                         phase = self.shortcut_checkpoint.get("phase") if self.shortcut_checkpoint else None
                         if phase == "network_wait":
                             self._write_shortcut_checkpoint(phase="preparing", status="")
@@ -909,36 +909,37 @@ class App:
         return False
 
     def shortcut_resume(self, task_id, stage_id):
-        """Resume only the matching wait of the matching controlled task.
-        A timed-out radio transition cancels the task so its cleanup can run."""
+        """Acknowledge one stage without blocking the Shortcuts command.
+        The server-side task keeps checking readiness and owns its stage timeout.
+        A completed task with a pending radio restore clears its journal only after
+        cellular data or Wi-Fi is reachable again."""
         with self.lock:
             t = self.i["task"]
-            if not t or t.get("done") or not t.get("shortcut_control"):
-                raise TaskError("No cellular Shortcut refresh is waiting.")
+            if not t or not t.get("shortcut_control"):
+                return "stale"
             if t.get("shortcut_task_id") != task_id or t.get("shortcut_stage_id") != stage_id:
                 return "stale"
-            kind = t.get("wait")
-            if not kind or not t.get("shortcut_status"):
+            if not t.get("shortcut_status"):
                 return "working"
-        end = time.monotonic() + SHORTCUT_RESUME_TIMEOUT
-        while not self.shortcut_ready(kind):
-            with self.lock:
-                t = self.i["task"]
-                if not t or t.get("done") or t.get("shortcut_task_id") != task_id or \
-                        t.get("shortcut_stage_id") != stage_id:
-                    return "stale"
-            if time.monotonic() >= end:
-                self.cancel_task()
-                return "cancelling"
-            time.sleep(0.25)
-        with self.lock:
-            t = self.i["task"]
-            if not t or t.get("done") or t.get("shortcut_task_id") != task_id or \
-                    t.get("shortcut_stage_id") != stage_id:
+            recovery_stage = bool(t.get("done") and self.shortcut_checkpoint and
+                                  self.shortcut_checkpoint.get("phase") == "restore_cellular" and
+                                  t.get("shortcut_status") == "AIRPLANE_OFF")
+            if not t.get("wait") and not recovery_stage:
+                return "working"
+            if t.get("done") and not recovery_stage:
                 return "stale"
-            t["shortcut_resume_stage_id"] = stage_id
-            self.checked.set()
-        return "resumed"
+            restore_complete = recovery_stage and (netinfo.cellular_up() is True or bool(netinfo.wifi_joined()))
+            if restore_complete:
+                if not self._clear_shortcut_checkpoint():
+                    return "working"
+                t["shortcut_status"] = ""
+                return "restored"
+            if t.get("shortcut_reported_stage_id") != stage_id:
+                t["shortcut_reported_stage_id"] = stage_id
+                return "announce"
+        # The task's wait_for() loop independently tests readiness. Repeated short
+        # polls only return WORKING; they neither block nor re-run the user's action.
+        return "working"
 
     def online(self, need=False):
         """Before a step that needs the internet, on a task that went on off

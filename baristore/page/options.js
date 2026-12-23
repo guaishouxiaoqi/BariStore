@@ -221,8 +221,8 @@ VIEWS.shortcuts = (p) => {
       `${vpn()}${runLong("baristore refresh")}${step(t("Show Notification"), t("With the result of Execute Long Command: BariStore's answer."))}`,
       t("A question only you can answer waits for BariStore's page."))}
     ${card("cellular", t("Refresh all over cellular"), t("The Shortcut reads each returned status and changes Airplane Mode. Keep BariStore open in a-Shell."),
-      `${runLong("baristore refresh --shortcut")}${step("<code>AIRPLANE_ON</code> / <code>AIRPLANE_OFF</code> / <code>VPN_CONNECT</code>", t("With the result of Execute Long Command: BariStore's answer."))}`,
-      t("Repeat the same command after each status; connect VPN for VPN_CONNECT. Finish on DONE or FAILED. For NEEDS_APP, answer in BariStore and run the Shortcut again."),
+      `${run("baristore refresh --shortcut-start", "No")}${step(t("Repeat 70 Times"))}${run("baristore refresh --shortcut-poll", "No")}${step("<code>AIRPLANE_ON</code> / <code>AIRPLANE_OFF</code> / <code>VPN_CONNECT</code>", t("The poll returns quickly; BariStore keeps the renewal worker running."))}`,
+      t("The Shortcut waits one second between quick polls. Finish on DONE or FAILED. For NEEDS_APP, answer in BariStore and run the Shortcut again."),
       `<div class="btns"><button class="btn" onclick="importCellularShortcut()">${t("Import the complete Shortcut")}</button></div><p class="muted small">${t("Open the file in iOS and tap Add Shortcut to add it.")}</p>`)}
     ${card("auto", t("Refresh by itself"), t("Runs Refresh all every day. Make Refresh all first."),
       `${step(t("Automation › New Automation"), t("Time of Day, Daily (or When Charger Is Connected), Run Immediately."))}

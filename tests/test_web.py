@@ -198,7 +198,9 @@ class Web(unittest.TestCase):
                 "Continuing will turn off the previous Extended Virtual Addressing setting.",
                 "Continue without Extended Virtual Addressing", "Refresh all over cellular",
                 "The Shortcut reads each returned status and changes Airplane Mode. Keep BariStore open in a-Shell.",
-                "Repeat the same command after each status; connect VPN for VPN_CONNECT. Finish on DONE or FAILED. For NEEDS_APP, answer in BariStore and run the Shortcut again.",
+                "Repeat 70 Times",
+                "The Shortcut waits one second between quick polls. Finish on DONE or FAILED. For NEEDS_APP, answer in BariStore and run the Shortcut again.",
+                "The poll returns quickly; BariStore keeps the renewal worker running.",
                 "Import the complete Shortcut", "Open the file in iOS and tap Add Shortcut to add it.",
                 "The Shortcut file is not available in this build.", "Safari did not request the file. Try again.",
                 "Downloaded. Open the file and tap Add Shortcut.")
@@ -239,14 +241,14 @@ class Web(unittest.TestCase):
         self.assertEqual(json.loads(data)["busy"], False)
         self.assertTrue(self.web.answers())
 
-    def test_import_cellular_shortcut_shares_the_exact_export_with_safari(self):
+    def test_import_cellular_shortcut_shares_the_signed_repair_with_safari(self):
         from unittest.mock import patch
 
         path = os.path.join(os.path.dirname(app_mod.__file__), "cellular-renewal.shortcut")
         with open(path, "rb") as f:
             expected = f.read()
-        self.assertEqual(hashlib.sha256(expected).hexdigest(),
-                         "727ea8b75b0d4ada87a82470c6e9845d1e660fa4f24a8162b2cd23eacf043085")
+        self.assertTrue(expected.startswith(b"AEA1"), "the bundled Shortcut must have an import signature")
+        self.assertGreater(len(expected), 1000)
         steps, ended = [], []
         app = app_mod.App()
         app.step = steps.append
@@ -524,12 +526,12 @@ class Web(unittest.TestCase):
         class FakeApp:
             def shortcut_resume(self, task_id, stage_id):
                 calls.append((task_id, stage_id))
-                return "resumed"
+                return "announce" if stage_id else "restored"
 
         self.assertEqual(web.action(FakeApp(), {"action": "shortcut_resume", "task_id": "task-1", "stage_id": 4},
-                                    self.web), {"ok": True, "message": "resumed"})
+                                    self.web), {"ok": True, "message": "announce"})
         self.assertEqual(web.action(FakeApp(), {"action": "shortcut_resume", "task_id": "task-1", "stage_id": "bad"},
-                                    self.web), {"ok": True, "message": "resumed"})
+                                    self.web), {"ok": True, "message": "restored"})
         self.assertEqual(calls, [("task-1", 4), ("task-1", 0)])
 
     def test_certificates_kept_for_offline(self):

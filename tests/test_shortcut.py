@@ -15,43 +15,70 @@ class CellularShortcut(unittest.TestCase):
             cls.workflow = plistlib.load(f)
         cls.actions = cls.workflow["WFWorkflowActions"]
 
-    def test_each_iteration_runs_refresh_once_and_routes_its_output(self):
+    def test_starts_once_then_uses_only_quick_extension_commands(self):
         actions = self.actions
+        long_commands = [a for a in actions
+                         if a["WFWorkflowActionIdentifier"] == "AsheKube.app.a-Shell.ExecuteLongCommandIntent"]
+        self.assertEqual(long_commands, [], "the cellular Shortcut must not acquire the Long Command lock")
         commands = [a for a in actions
-                    if a["WFWorkflowActionIdentifier"] == "AsheKube.app.a-Shell.ExecuteLongCommandIntent"]
-        self.assertEqual([a["WFWorkflowActionParameters"].get("command") for a in commands],
-                         ["baristore refresh --shortcut"])
-        command_uuid = commands[0]["WFWorkflowActionParameters"]["UUID"]
+                    if a["WFWorkflowActionIdentifier"] == "AsheKube.app.a-Shell.ExecuteCommandIntent"]
+        self.assertEqual(len(commands), 2)
+        params = [a["WFWorkflowActionParameters"] for a in commands]
+        self.assertEqual([p["command"] for p in params], [
+            "baristore refresh --shortcut-start", "baristore refresh --shortcut-poll"])
+        for p in params:
+            self.assertEqual(p["openWindow"], "close")
+            self.assertFalse(p["keepGoing"])
+            self.assertFalse(p["ShowWhenRun"])
+            self.assertEqual(p["AppIntentDescriptor"]["AppIntentIdentifier"], "ExecuteCommandIntent")
+        positions = [actions.index(a) for a in commands]
+        repeat_begin = next(i for i, a in enumerate(actions)
+                            if a["WFWorkflowActionIdentifier"] == "is.workflow.actions.repeat.count"
+                            and a["WFWorkflowActionParameters"].get("WFControlFlowMode") == 0)
+        repeat_end = next(i for i, a in enumerate(actions)
+                          if a["WFWorkflowActionIdentifier"] == "is.workflow.actions.repeat.count"
+                          and a["WFWorkflowActionParameters"].get("WFControlFlowMode") == 2)
+        self.assertLess(positions[0], repeat_begin)
+        self.assertLess(repeat_begin, positions[1])
+        self.assertLess(positions[1], repeat_end)
+        self.assertEqual(actions[repeat_begin]["WFWorkflowActionParameters"]["WFRepeatCount"], 70.0)
+        self.assertTrue(any(a["WFWorkflowActionIdentifier"] == "is.workflow.actions.delay"
+                            and a["WFWorkflowActionParameters"].get("WFDelayTime") == 1.0
+                            for a in actions[positions[1] + 1:repeat_end]))
 
-        repeat = [a for a in actions if a["WFWorkflowActionIdentifier"] == "is.workflow.actions.repeat.count"]
-        self.assertEqual(len(repeat), 2)
-        self.assertEqual(repeat[0]["WFWorkflowActionParameters"]["WFRepeatCount"], 70.0)
-        self.assertEqual(repeat[0]["WFWorkflowActionParameters"]["WFControlFlowMode"], 0)
-        self.assertEqual(repeat[1]["WFWorkflowActionParameters"]["WFControlFlowMode"], 2)
-        self.assertEqual(repeat[0]["WFWorkflowActionParameters"]["GroupingIdentifier"],
-                         repeat[1]["WFWorkflowActionParameters"]["GroupingIdentifier"])
-
-        starts = [a for a in actions if a["WFWorkflowActionIdentifier"] == "is.workflow.actions.conditional"
+    def test_stage_checks_use_poll_output_and_terminal_branches_exit(self):
+        actions = self.actions
+        poll = next(a for a in actions if a["WFWorkflowActionIdentifier"] ==
+                    "AsheKube.app.a-Shell.ExecuteCommandIntent"
+                    and a["WFWorkflowActionParameters"]["command"] == "baristore refresh --shortcut-poll")
+        poll_uuid = poll["WFWorkflowActionParameters"]["UUID"]
+        starts = [(i, a) for i, a in enumerate(actions)
+                  if a["WFWorkflowActionIdentifier"] == "is.workflow.actions.conditional"
                   and a["WFWorkflowActionParameters"].get("WFControlFlowMode") == 0]
-        ends = [a for a in actions if a["WFWorkflowActionIdentifier"] == "is.workflow.actions.conditional"
+        ends = [(i, a) for i, a in enumerate(actions)
+                if a["WFWorkflowActionIdentifier"] == "is.workflow.actions.conditional"
                 and a["WFWorkflowActionParameters"].get("WFControlFlowMode") == 2]
-        expected = [(4, "AIRPLANE_ON"), (4, "AIRPLANE_OFF"), (4, "VPN_CONNECT"), (4, "NEEDS_APP"),
-                    (4, "CHECK_NETWORK"), (4, "CHECK_DEVICE"), (8, "DONE|"), (8, "FAILED|")]
+        expected = [(99, "AIRPLANE_ON"), (99, "AIRPLANE_OFF"), (99, "VPN_CONNECT"), (99, "NEEDS_APP"),
+                    (99, "CHECK_NETWORK"), (99, "CHECK_DEVICE"), (8, "DONE|"), (8, "FAILED|")]
         self.assertEqual([(a["WFWorkflowActionParameters"].get("WFCondition"),
-                           a["WFWorkflowActionParameters"].get("WFConditionalActionString")) for a in starts],
-                         expected)
+                           a["WFWorkflowActionParameters"].get("WFConditionalActionString"))
+                          for _, a in starts], expected)
         self.assertEqual(len(ends), len(starts))
-        start_groups = [a["WFWorkflowActionParameters"]["GroupingIdentifier"] for a in starts]
-        end_groups = [a["WFWorkflowActionParameters"]["GroupingIdentifier"] for a in ends]
+        start_groups = [a["WFWorkflowActionParameters"]["GroupingIdentifier"] for _, a in starts]
+        end_groups = [a["WFWorkflowActionParameters"]["GroupingIdentifier"] for _, a in ends]
         self.assertEqual(set(start_groups), set(end_groups))
         self.assertEqual(len(set(start_groups)), len(starts))
-        for a in starts:
-            ref = a["WFWorkflowActionParameters"]["WFInput"]["Variable"]["Value"]
-            self.assertEqual(ref["OutputUUID"], command_uuid)
-            self.assertEqual(ref["OutputName"], "Execute Long Command")
+        for _, action in starts:
+            ref = action["WFWorkflowActionParameters"]["WFInput"]["Variable"]["Value"]
+            self.assertEqual(ref["OutputUUID"], poll_uuid)
+            self.assertEqual(ref["OutputName"], "Execute Command")
 
     def test_terminal_and_manual_branches_show_a_message_then_exit(self):
         actions = self.actions
+        poll = next(a for a in actions if a["WFWorkflowActionIdentifier"] ==
+                    "AsheKube.app.a-Shell.ExecuteCommandIntent"
+                    and a["WFWorkflowActionParameters"]["command"] == "baristore refresh --shortcut-poll")
+        poll_uuid = poll["WFWorkflowActionParameters"]["UUID"]
         starts = [(i, a) for i, a in enumerate(actions)
                   if a["WFWorkflowActionIdentifier"] == "is.workflow.actions.conditional"
                   and a["WFWorkflowActionParameters"].get("WFControlFlowMode") == 0]
@@ -76,10 +103,12 @@ class CellularShortcut(unittest.TestCase):
                 self.assertEqual(text["Value"]["string"], "\ufffc")
                 attachment = text["Value"]["attachmentsByRange"]["{0, 1}"]
                 self.assertEqual(attachment["Type"], "ActionOutput")
+                self.assertEqual(attachment["OutputUUID"], poll_uuid)
+                self.assertEqual(attachment["OutputName"], "Execute Command")
             else:
                 self.assertIn(status, text)
 
-    def test_original_shadowrocket_and_airplane_actions_are_kept_only_for_stages(self):
+    def test_original_shadowrocket_and_airplane_actions_are_preserved_once(self):
         identifiers = [a["WFWorkflowActionIdentifier"] for a in self.actions]
         self.assertEqual(identifiers.count("com.liguangming.Shadowrocket.DLWStartTunnelIntent"), 1)
         self.assertEqual(identifiers.count("is.workflow.actions.airplanemode.set"), 2)

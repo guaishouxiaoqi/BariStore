@@ -1690,16 +1690,18 @@ class MobileData(NetCase):
         self.assertEqual(task["shortcut_stage_id"], 1)
         self.assertNotEqual(task["shortcut_task_id"], old_task_id)
         self.assertEqual(restarted.shortcut_resume(old_task_id, 8), "stale")
+        self.assertEqual(restarted.shortcut_resume(task["shortcut_task_id"], task["shortcut_stage_id"]), "announce")
+        self.assertEqual(restarted.shortcut_resume(task["shortcut_task_id"], task["shortcut_stage_id"]), "working")
+        self.assertTrue(restarted.busy(), "acknowledgements must not cancel or block the worker")
         self.net["cellular"] = False
-        self.assertEqual(restarted.shortcut_resume(task["shortcut_task_id"], task["shortcut_stage_id"]), "resumed")
         end = time.monotonic() + 5
         while (restarted.i["task"] or {}).get("shortcut_status") != "AIRPLANE_OFF" and \
                 not (restarted.i["task"] or {}).get("done") and time.monotonic() < end:
             time.sleep(0.005)
         task = restarted.snapshot()["task"]
         self.assertEqual(task["shortcut_status"], "AIRPLANE_OFF")
+        self.assertEqual(restarted.shortcut_resume(task["shortcut_task_id"], task["shortcut_stage_id"]), "announce")
         self.net["cellular"] = True
-        self.assertEqual(restarted.shortcut_resume(task["shortcut_task_id"], task["shortcut_stage_id"]), "resumed")
         end = time.monotonic() + 5
         while restarted.busy() and time.monotonic() < end:
             time.sleep(0.005)
@@ -1732,48 +1734,84 @@ class MobileData(NetCase):
                 self.actions.append(request)
                 return {"ok": True}
 
-        cases = [({"shortcut_recovery": {"state": "check_device"}}, "CHECK_DEVICE", False, False),
-                 ({"shortcut_recovery": {"state": "resume", "cellular_started": False}},
+        cases = [({"task": None, "question": None, "shortcut_recovery": {"state": "check_device"}},
+                  "CHECK_DEVICE", False, False),
+                 ({"task": None, "question": None,
+                   "shortcut_recovery": {"state": "resume", "cellular_started": False}},
                   "CHECK_NETWORK", False, False),
-                 ({"shortcut_recovery": {"state": "resume", "cellular_started": True}},
+                 ({"task": None, "question": None,
+                   "shortcut_recovery": {"state": "resume", "cellular_started": True}},
                   "AIRPLANE_OFF", False, False),
-                 ({}, "CHECK_DEVICE", True, True)]
+                 ({"task": None, "question": None, "shortcut_recovery": None},
+                  "FAILED|No active cellular Shortcut task. Run the Shortcut again to start or recover safely.",
+                  True, True)]
         for snapshot, expected, wifi, cellular in cases:
             running, output = Running(snapshot), []
             with patch.object(main, "say", side_effect=output.append), \
-                    patch.object(main, "follow_there", return_value=0), \
                     patch.object(netinfo, "wifi_joined", return_value=wifi), \
                     patch.object(netinfo, "cellular_up", return_value=cellular):
-                self.assertEqual(main.refresh_shortcut(running, False), 0)
+                self.assertEqual(main.refresh_shortcut_poll(running, False), 0)
             self.assertEqual(output, [expected])
             self.assertEqual(running.actions, [])
+
+        running, output = Running({"task": None, "question": None,
+                                   "shortcut_recovery": {"state": "resume", "cellular_started": True}}), []
+        with patch.object(main, "say", side_effect=output.append), \
+                patch.object(netinfo, "wifi_joined", return_value=False), \
+                patch.object(netinfo, "cellular_up", return_value=True):
+            self.assertEqual(main.refresh_shortcut_poll(running, False), 0)
+        self.assertEqual(output, ["WORKING"])
+        self.assertEqual(running.actions[0]["action"], "refresh_all")
 
     def test_status_controlled_shortcut_reuses_the_live_task(self):
         from unittest.mock import patch
         from baristore import main
 
         class Running:
-            def __init__(self):
+            def __init__(self, task=None, recovery=None, acks=None):
                 self.calls = []
-                self.task = {"shortcut_control": True, "shortcut_task_id": "task-1", "shortcut_stage_id": 3,
-                             "shortcut_status": "AIRPLANE_ON", "done": False}
+                self.task = task
+                self.recovery = recovery
+                self.acks = list(acks or ["announce", "working"])
 
             def ask(self, path, request=None, timeout=4):
                 self.calls.append((path, request))
-                return {"task": self.task, "question": None, "shortcut_recovery": None} \
-                    if path == "api/state?hidden" else {"ok": True}
+                if path == "api/state?hidden":
+                    return {"task": self.task, "question": None, "shortcut_recovery": self.recovery}
+                if request and request.get("action") == "shortcut_resume":
+                    return {"ok": True, "message": self.acks.pop(0)}
+                return {"ok": True, "message": "started"}
 
-        for busy, first_action in ((True, "shortcut_resume"), (False, "refresh_all")):
-            running, output = Running(), []
-            with patch.object(main, "say", side_effect=output.append), patch.object(main.time, "sleep"):
-                self.assertEqual(main.refresh_command(["--shortcut"], running, busy), 0)
-            actions = [request for path, request in running.calls if path == "api/action"]
-            self.assertEqual(actions[0]["action"], first_action)
-            if busy:
-                self.assertEqual((actions[0]["task_id"], actions[0]["stage_id"]), ("task-1", 3))
-            else:
-                self.assertTrue(actions[0]["command"] and actions[0]["shortcut_control"])
-            self.assertEqual(output, ["AIRPLANE_ON"])
+        live = {"shortcut_control": True, "shortcut_task_id": "task-1", "shortcut_stage_id": 3,
+                "shortcut_status": "AIRPLANE_ON", "done": False}
+        running, output = Running(live), []
+        with patch.object(main, "say", side_effect=output.append):
+            self.assertEqual(main.refresh_shortcut_start(running, True), 0)
+        self.assertEqual(output, ["WORKING"], "a second start attaches without launching a second refresh")
+        self.assertFalse(any(request and request.get("action") == "refresh_all"
+                             for _, request in running.calls))
+
+        output.clear()
+        with patch.object(main, "say", side_effect=output.append):
+            self.assertEqual(main.refresh_shortcut_poll(running, True), 0)
+            self.assertEqual(main.refresh_shortcut_poll(running, True), 0)
+        self.assertEqual(output, ["AIRPLANE_ON", "WORKING"])
+        self.assertEqual([request["action"] for path, request in running.calls if path == "api/action"],
+                         ["shortcut_resume", "shortcut_resume"])
+
+        idle, output = Running(None, None), []
+        with patch.object(main, "say", side_effect=output.append):
+            self.assertEqual(main.refresh_shortcut_start(idle, False), 0)
+        self.assertEqual(output, ["WORKING"])
+        start = [request for path, request in idle.calls if path == "api/action"]
+        self.assertEqual(start, [{"action": "refresh_all", "command": True, "shortcut_control": True}])
+
+        done = {"shortcut_control": True, "shortcut_task_id": "task-restore", "shortcut_stage_id": 9,
+                "shortcut_status": "AIRPLANE_OFF", "done": True, "error": "", "step": "Renewed."}
+        restored, output = Running(done, {"state": "resume", "cellular_started": True}, ["restored"]), []
+        with patch.object(main, "say", side_effect=output.append):
+            self.assertEqual(main.refresh_shortcut_poll(restored, False), 0)
+        self.assertEqual(output, ["DONE|Renewed."])
 
         output = []
         with patch.object(main, "say", side_effect=output.append), patch.object(main, "refresh") as ordinary:
@@ -1781,6 +1819,22 @@ class MobileData(NetCase):
             self.assertEqual(main.refresh_command(["--shortcut", "--progress"], None, False), 2)
         ordinary.assert_not_called()
         self.assertEqual(output[0], "FAILED|Open BariStore before running the cellular Shortcut.")
+
+    def test_shortcut_task_store_can_attach_to_background_server_only_when_allowed(self):
+        from baristore import main
+
+        class Running:
+            def __init__(self):
+                self.calls = []
+
+            def ask(self, path, body=None, timeout=4):
+                self.calls.append((path, timeout))
+                return {"front": False, "pid": -1, "busy": False}
+
+        running = Running()
+        self.assertEqual(main.task_store(running), (None, False))
+        self.assertEqual(main.task_store(running, allow_background=True), (running, False))
+        self.assertEqual([path for path, _ in running.calls], ["api/ping", "api/ping"])
 
     def test_shortcut_wait_requires_matching_task_and_stage_before_resume(self):
         a = self.app
@@ -1801,7 +1855,7 @@ class MobileData(NetCase):
         self.assertEqual(a.shortcut_resume("task-1", task["shortcut_stage_id"] - 1), "stale")
         self.assertFalse(task["done"])
         self.net["cellular"] = False
-        self.assertEqual(a.shortcut_resume("task-1", task["shortcut_stage_id"]), "resumed")
+        self.assertEqual(a.shortcut_resume("task-1", task["shortcut_stage_id"]), "announce")
         t.join(5)
         self.assertFalse(t.is_alive())
         self.assertEqual(out, [False])
@@ -1852,7 +1906,7 @@ class MobileData(NetCase):
         time.sleep(0.03)
         self.assertFalse(a.snapshot()["task"]["done"], "Cancel must not bypass restoration while cellular is down")
         self.net["cellular"] = True
-        self.assertEqual(a.shortcut_resume(task_id, stage_id), "resumed")
+        self.assertEqual(a.shortcut_resume(task_id, stage_id), "announce")
         for _ in range(500):
             task = a.snapshot()["task"]
             if task and task["done"]:
@@ -1863,44 +1917,53 @@ class MobileData(NetCase):
         self.assertTrue(self.net["cellular"])
         self.assertIsNone(a.shortcut_recovery)
 
-    def test_shortcut_resume_timeout_cancels_and_still_restores_cellular(self):
-        from unittest.mock import patch
+    def test_shortcut_poll_ack_does_not_timeout_or_cancel_live_worker(self):
         a = self.app
         self.net["vpn"] = False
 
         def wait_for_vpn(app):
             self.assertTrue(app.mobile_data())
-            self.net["cellular"] = False
             app.wait_for("vpn", app_mod.WAIT_VPN, lambda: self.net["vpn"])
+            return "Renewed."
 
-        with patch.object(app_mod, "SHORTCUT_RESUME_TIMEOUT", 0.02):
-            self.assertTrue(a.spawn("Refreshing all apps", {"action": "refresh_all", "command": True,
-                                                              "shortcut_control": True}, wait_for_vpn))
-            end = time.monotonic() + 5
-            while (a.i["task"] or {}).get("shortcut_status") != "VPN_CONNECT" and time.monotonic() < end:
-                time.sleep(0.005)
+        self.assertTrue(a.spawn("Refreshing all apps", {"action": "refresh_all", "command": True,
+                                                         "shortcut_control": True}, wait_for_vpn))
+        end = time.monotonic() + 5
+        while (a.i["task"] or {}).get("shortcut_status") != "VPN_CONNECT" and time.monotonic() < end:
+            time.sleep(0.005)
+        task = a.snapshot()["task"]
+        self.assertEqual(task["shortcut_status"], "VPN_CONNECT")
+        task_id, stage_id = task["shortcut_task_id"], task["shortcut_stage_id"]
+        self.assertEqual(a.shortcut_resume(task_id, stage_id), "announce")
+        self.assertEqual(a.shortcut_resume(task_id, stage_id), "working")
+        time.sleep(0.04)
+        self.assertTrue(a.busy(), "short acknowledgements must not cancel the server-side worker")
+        self.assertFalse(a.snapshot()["task"]["done"])
+        self.net["vpn"] = True
+        for _ in range(500):
             task = a.snapshot()["task"]
-            self.assertEqual(task["shortcut_status"], "VPN_CONNECT")
-            task_id, stage_id = task["shortcut_task_id"], task["shortcut_stage_id"]
-            self.assertEqual(a.shortcut_resume(task_id, stage_id), "cancelling")
-
-            end = time.monotonic() + 5
-            while (a.i["task"] or {}).get("shortcut_status") != "AIRPLANE_OFF" and time.monotonic() < end:
-                time.sleep(0.005)
-            task = a.snapshot()["task"]
-            self.assertEqual(task["shortcut_status"], "AIRPLANE_OFF")
-            self.assertFalse(task["done"], "Resume timeout must not bypass cellular restoration")
-            self.net["cellular"] = True
-            self.assertEqual(a.shortcut_resume(task_id, task["shortcut_stage_id"]), "resumed")
-            for _ in range(500):
-                task = a.snapshot()["task"]
-                if task and task["done"]:
-                    break
-                time.sleep(0.01)
-
+            if task and task["done"]:
+                break
+            time.sleep(0.01)
         self.assertTrue(task["done"])
         self.assertTrue(self.net["cellular"])
         self.assertIsNone(a.shortcut_recovery)
+
+    def test_completed_shortcut_poll_finishes_pending_cellular_restore(self):
+        a = self.app
+        a._begin_shortcut_checkpoint(True)
+        a._write_shortcut_checkpoint(phase="restore_cellular", status="AIRPLANE_OFF", stage_id=9)
+        a.i["task"] = {"done": True, "shortcut_control": True, "shortcut_task_id": "task-restore",
+                        "shortcut_stage_id": 9, "shortcut_status": "AIRPLANE_OFF",
+                        "shortcut_reported_stage_id": 9, "error": "", "step": "Renewed."}
+        self.net["cellular"] = False
+        self.assertEqual(a.shortcut_resume("task-restore", 9), "working")
+        self.assertEqual(a.shortcut_recovery["state"], "resume")
+        self.assertTrue(os.path.exists(state.path(app_mod.SHORTCUT_JOURNAL)))
+        self.net["cellular"] = True
+        self.assertEqual(a.shortcut_resume("task-restore", 9), "restored")
+        self.assertIsNone(a.shortcut_recovery)
+        self.assertEqual(a.snapshot()["task"]["shortcut_status"], "")
 
     def test_unknown_download_size_and_small_files(self):
         show = self.app.downloading()

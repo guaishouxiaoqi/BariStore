@@ -28,7 +28,7 @@ if [ "$TERM_PROGRAM" != "a-Shell" ]; then
 fi
 
 DOCS="$HOME/Documents"
-TARBALL="${BARISTORE_TARBALL:-https://codeload.github.com/guaishouxiaoqi/BariStore/tar.gz/refs/heads/cellular-shortcut-import}"
+TARBALL="${BARISTORE_TARBALL:-https://codeload.github.com/guaishouxiaoqi/BariStore/tar.gz/refs/heads/cellular-shortcut-fix}"
 APP="$DOCS/.baristore/app"
 WORK="$DOCS/.baristore/install"
 

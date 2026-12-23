@@ -163,13 +163,11 @@
  "Refresh all": "Tümünü yenile",
  "Refresh all over cellular": "Hücresel ağ üzerinden tümünü yenile",
  "The Shortcut reads each returned status and changes Airplane Mode. Keep BariStore open in a-Shell.": "Kestirme dönen her durumu okur ve Uçak Modu'nu değiştirir. BariStore'u a-Shell'de açık tutun.",
- "Repeat the same command after each status; connect VPN for VPN_CONNECT. Finish on DONE or FAILED. For NEEDS_APP, answer in BariStore and run the Shortcut again.": "Her durumdan sonra aynı komutu yineleyin; VPN_CONNECT durumunda VPN'e bağlanın. DONE veya FAILED'de bitirin. NEEDS_APP için BariStore'da yanıtlayıp Kestirme'yi yeniden çalıştırın.",
  "Import the complete Shortcut": "Kestirmenin tamamını içe aktar",
  "Open the file in iOS and tap Add Shortcut to add it.": "Dosyayı iOS'ta açın ve eklemek için Kestirme Ekle'ye dokunun.",
  "The Shortcut file is not available in this build.": "Kestirme dosyası bu sürümde kullanılamıyor.",
  "Safari did not request the file. Try again.": "Safari dosyayı istemedi. Yeniden deneyin.",
  "Downloaded. Open the file and tap Add Shortcut.": "İndirildi. Dosyayı açın ve Kestirme Ekle'ye dokunun.",
- "No cellular Shortcut refresh is waiting.": "Hücresel ağ üzerinden Kestirme yenilemesi beklemiyor.",
  "Apps you install from BariStore appear here.": "BariStore'dan yüklediğiniz uygulamalar burada görünür.",
  "A free Apple ID keeps them for 7 days: refresh them before that.": "Ücretsiz hesapta imza 7 gün geçerlidir. Süre dolmadan yenileyin.",
  "Refresh them before they expire.": "Süreleri dolmadan yenileyin.",
@@ -1123,7 +1121,7 @@
  "Private downloads cannot be shared.": "Özel indirmeler paylaşılamaz.",
  "App resources": "Uygulama kaynakları",
  "Disconnect provider": "Sağlayıcı bağlantısını kes",
-"Install as a separate app?": "Ayrı bir uygulama olarak yüklensin mi?",
+ "Install as a separate app?": "Ayrı bir uygulama olarak yüklensin mi?",
  "Changing the Bundle ID installs a separate app; the current app and its data remain installed.": "Bundle ID değiştirilirse ayrı bir uygulama yüklenir; mevcut uygulama ve verileri yüklü kalır.",
  "Invalid signing options.": "İmza seçenekleri geçersiz.",
  "LiveContainer apps are managed separately.": "LiveContainer uygulamaları ayrı yönetilir.",
@@ -1132,5 +1130,8 @@
  "Only certificate signing uses this value; Apple ID signing ignores it.": "Bu değeri yalnızca sertifikayla imzalama kullanır; Apple ID ile imzalama yok sayar.",
  "The selected certificate profile must allow this Bundle ID.": "Seçilen sertifika profili bu Bundle ID’ye izin vermelidir.",
  "Enter a valid Bundle ID, such as com.example.app.": "com.example.app gibi geçerli bir Bundle ID girin.",
- "Could not update the cellular Shortcut recovery record.": "Hücresel yenileme kestirmesinin kurtarma kaydı güncellenemedi."
+ "Could not update the cellular Shortcut recovery record.": "Hücresel yenileme kestirmesinin kurtarma kaydı güncellenemedi.",
+ "Repeat 70 Times": "70 Kez Yinele",
+ "The Shortcut waits one second between quick polls. Finish on DONE or FAILED. For NEEDS_APP, answer in BariStore and run the Shortcut again.": "Kestirme hızlı kontroller arasında bir saniye bekler. DONE veya FAILED ile bitirin. NEEDS_APP için BariStore’da yanıt verip Kestirme’yi yeniden çalıştırın.",
+ "The poll returns quickly; BariStore keeps the renewal worker running.": "Kontrol komutu hızla biter; BariStore yenileme işçisini çalıştırmaya devam eder."
 }

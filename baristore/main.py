@@ -40,8 +40,10 @@ USAGE = """baristore           open the store
 baristore open …    a BariStore link's
                     command (links.html)
 baristore refresh   refresh apps
-baristore refresh --shortcut
-                    status-controlled cellular refresh
+baristore refresh --shortcut-start
+                    start or attach to a cellular refresh
+baristore refresh --shortcut-poll
+                    return one quick status update
 baristore openjit APP [script]
                     open an app with JIT
 baristore openjit lc APP [script]
@@ -284,7 +286,9 @@ def main(argv, restarted=False, kept=None):
     if command in ("refresh", "openjit"):
         progress = Progress(shortcut)
         progress()
-        there, busy = task_store(running)
+        shortcut_handoff = command == "refresh" and any(
+            arg in ("--shortcut", "--shortcut-start", "--shortcut-poll") for arg in argv[1:])
+        there, busy = task_store(running, allow_background=shortcut_handoff)
         if command == "refresh":
             return refresh_command(argv[1:], there, busy)
         if argv[1] == "lc":
@@ -326,7 +330,7 @@ def open_link(args, running, kept):
     return serve(running, False, kept, link)
 
 
-def task_store(running):
+def task_store(running, allow_background=False):
     """(the store a command's task goes to, or None: the command does it
     itself; whether a running store is busy with a task). A store takes it
     whose page is in front, or that runs in this very process (a Shortcut's
@@ -340,7 +344,7 @@ def task_store(running):
     answer = running.ask("api/ping", timeout=1.5) if running else None
     if answer is None:
         return None, False
-    if answer.get("front") is not True and answer.get("pid") != os.getpid():
+    if answer.get("front") is not True and answer.get("pid") != os.getpid() and not allow_background:
         log("baristore: the running store is not in front: the task runs here")
         return None, answer.get("busy") is True
     return running, answer.get("busy") is True
@@ -521,13 +525,15 @@ def follow_there(r, request, failing, shortcut=False):
 
 
 def refresh_command(args, there, busy):
-    """Optional machine-readable progress and a bounded wait before a Shortcut refresh."""
+    """Optional machine-readable progress, or a nonblocking cellular Shortcut handoff."""
     global progress
-    if "--shortcut" in args:
-        if args != ["--shortcut"]:
-            say("Usage: baristore refresh --shortcut")
-            return 2
-        return refresh_shortcut(there, busy)
+    if args in (["--shortcut"], ["--shortcut-start"]):
+        return refresh_shortcut_start(there, busy)
+    if args == ["--shortcut-poll"]:
+        return refresh_shortcut_poll(there, busy)
+    if any(a.startswith("--shortcut") for a in args):
+        say("Usage: baristore refresh --shortcut-start | --shortcut-poll")
+        return 2
     verbose = "--progress" in args
     seconds = next((a.partition("=")[2] for a in args if a.startswith("--wait-wifi=")), "0")
     if not verbose and seconds == "0":
@@ -576,64 +582,124 @@ def refresh_command(args, there, busy):
         progress = original
 
 
-def refresh_shortcut(there, busy):
-    """Start, acknowledge a live stage, or safely rebuild an interrupted task."""
+def refresh_shortcut_start(there, busy):
+    """Start one server-side worker or attach to it; never wait for that worker."""
+    if there is None:
+        say("FAILED|Open BariStore before running the cellular Shortcut.")
+        return 0
+    snapshot = there.ask("api/state?hidden", timeout=1)
+    if busy:
+        task = (snapshot or {}).get("task") or {}
+        if task.get("shortcut_control") and not task.get("done"):
+            say("WORKING")
+        else:
+            say("FAILED|BariStore is busy with another task.")
+        return 0
+    if not isinstance(snapshot, dict) or "shortcut_recovery" not in snapshot:
+        say("FAILED|BariStore has no valid cellular recovery state.")
+        return 0
+    recovery = snapshot.get("shortcut_recovery")
+    if recovery is not None and not isinstance(recovery, dict):
+        say("FAILED|BariStore has no valid cellular recovery state.")
+        return 0
+    if recovery:
+        if recovery.get("state") != "resume":
+            say("WORKING")  # The poll reports CHECK_DEVICE and stops safely.
+            return 0
+        from .pairing import netinfo
+        wifi, cellular = netinfo.wifi_joined(), netinfo.cellular_up()
+        if wifi is None or (wifi is False and cellular is not True):
+            say("WORKING")  # Poll reports recovery stages; it does not start a second worker.
+            return 0
+    answer = there.ask("api/action", {"action": "refresh_all", "command": True,
+                                       "shortcut_control": True}, timeout=1)
+    if (answer or {}).get("ok") is True:
+        say("WORKING")
+        return 0
+    latest = there.ask("api/state?hidden", timeout=1) or {}
+    task = latest.get("task") or {}
+    say("WORKING" if task.get("shortcut_control") and not task.get("done") else
+        "FAILED|BariStore could not start the cellular refresh.")
+    return 0
+
+
+def shortcut_result(task, failing):
+    """Emit one terminal protocol line from a completed controlled task."""
+    error = task.get("error") or ""
+    if error:
+        result = texts.tr(error) if task.get("summary") else texts.sentences(failing, error)
+        say("FAILED|" + one_line(result))
+    else:
+        say("DONE|" + one_line(texts.tr(task.get("step") or "Done.")))
+    return 0
+
+
+def _shortcut_recovery_action(there, recovery):
+    """Return a safe recovery status, or start the journal-backed worker when ready."""
+    if not isinstance(recovery, dict) or recovery.get("state") != "resume":
+        return "CHECK_DEVICE"
+    from .pairing import netinfo
+    wifi, cellular = netinfo.wifi_joined(), netinfo.cellular_up()
+    if wifi is None or (wifi is False and cellular is None):
+        return "CHECK_NETWORK"
+    if wifi is False and cellular is False:
+        return "AIRPLANE_OFF" if recovery.get("cellular_started") is True else "CHECK_NETWORK"
+    answer = there.ask("api/action", {"action": "refresh_all", "command": True,
+                                       "shortcut_control": True}, timeout=1)
+    return "WORKING" if (answer or {}).get("ok") is True else \
+        "FAILED|BariStore could not resume the cellular refresh."
+
+
+def refresh_shortcut_poll(there, busy):
+    """Read/ack one stage in a quick command; the BariStore task keeps running independently."""
     from . import app
     failing = app.ended("Refreshing all apps", False)
     if there is None:
         say("FAILED|Open BariStore before running the cellular Shortcut.")
         return 0
-    if busy:
-        snapshot = there.ask("api/state?hidden", timeout=4)
-        task = (snapshot or {}).get("task") or {}
-        if not task.get("shortcut_control") or task.get("done"):
-            say("FAILED|BariStore is busy with another task.")
-            return 0
-        if (snapshot or {}).get("question"):
+    snapshot = there.ask("api/state?hidden", timeout=1)
+    if not isinstance(snapshot, dict) or "shortcut_recovery" not in snapshot:
+        say("CHECK_DEVICE")
+        return 0
+    task = snapshot.get("task") or {}
+    if busy and not task.get("shortcut_control"):
+        say("FAILED|BariStore is busy with another task.")
+        return 0
+    if task.get("shortcut_control"):
+        if snapshot.get("question"):
             say("NEEDS_APP")
+            return 0
+        recovery = snapshot.get("shortcut_recovery") or {}
+        if task.get("done") and recovery.get("state") == "check_device":
+            say("CHECK_DEVICE")
             return 0
         status = task.get("shortcut_status")
         if status:
             answer = there.ask("api/action", {"action": "shortcut_resume",
                                                "task_id": task.get("shortcut_task_id", ""),
-                                               "stage_id": task.get("shortcut_stage_id", 0)}, timeout=40)
-            if (answer or {}).get("ok") is not True:
-                say("FAILED|BariStore could not resume the current network stage.")
-                return 0
+                                               "stage_id": task.get("shortcut_stage_id", 0)}, timeout=1)
+            message = (answer or {}).get("message")
+            if message == "restored" and task.get("done"):
+                return shortcut_result(task, failing)
+            if (answer or {}).get("ok") is not True and message != "stale":
+                say("FAILED|BariStore could not acknowledge the current network stage.")
+            elif message == "stale":
+                say("WORKING")
+            elif message == "announce":
+                say(status)
+            else:
+                say("WORKING")
+            return 0
+        if task.get("done"):
+            return shortcut_result(task, failing)
+        say("WORKING")
+        return 0
+    recovery = snapshot.get("shortcut_recovery")
+    if recovery:
+        say(_shortcut_recovery_action(there, recovery))
     else:
-        snapshot = there.ask("api/state?hidden", timeout=4)
-        if not isinstance(snapshot, dict) or "shortcut_recovery" not in snapshot:
-            say("CHECK_DEVICE")
-            return 0
-        recovery = snapshot.get("shortcut_recovery")
-        if recovery is not None and not isinstance(recovery, dict):
-            say("CHECK_DEVICE")
-            return 0
-        recovery = recovery or {}
-        if recovery:
-            if recovery.get("state") != "resume":
-                say("CHECK_DEVICE")
-                return 0
-            from .pairing import netinfo
-            wifi, cellular = netinfo.wifi_joined(), netinfo.cellular_up()
-            if wifi is None:
-                say("CHECK_NETWORK")
-                return 0
-            if wifi is False and cellular is False:
-                if recovery.get("cellular_started") is True:
-                    say("AIRPLANE_OFF")
-                else:
-                    say("CHECK_NETWORK")
-                return 0
-            if wifi is False and cellular is not True:
-                say("CHECK_NETWORK")
-                return 0
-        answer = there.ask("api/action", {"action": "refresh_all", "command": True,
-                                           "shortcut_control": True}, timeout=8)
-        if (answer or {}).get("ok") is not True:
-            say("FAILED|BariStore could not start the cellular refresh.")
-            return 0
-    return follow_there(there, None, failing, shortcut=True)
+        say("FAILED|No active cellular Shortcut task. Run the Shortcut again to start or recover safely.")
+    return 0
 
 
 def refresh(there, busy):

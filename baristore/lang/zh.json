@@ -163,13 +163,11 @@
  "Refresh all": "全部刷新",
  "Refresh all over cellular": "通过蜂窝网络全部刷新",
  "The Shortcut reads each returned status and changes Airplane Mode. Keep BariStore open in a-Shell.": "快捷指令读取每个返回状态并切换飞行模式。请让 BariStore 保持在 a-Shell 中开启。",
- "Repeat the same command after each status; connect VPN for VPN_CONNECT. Finish on DONE or FAILED. For NEEDS_APP, answer in BariStore and run the Shortcut again.": "每个状态后重新运行同一命令；VPN_CONNECT 时连接 VPN。收到 DONE 或 FAILED 后结束。收到 NEEDS_APP 时在 BariStore 回答，然后重新运行快捷指令。",
  "Import the complete Shortcut": "导入完整快捷指令",
  "Open the file in iOS and tap Add Shortcut to add it.": "在 iOS 中打开此文件并轻点“添加快捷指令”。",
  "The Shortcut file is not available in this build.": "此版本中没有快捷指令文件。",
  "Safari did not request the file. Try again.": "Safari 未请求此文件，请重试。",
  "Downloaded. Open the file and tap Add Shortcut.": "已下载。打开文件并轻点“添加快捷指令”。",
- "No cellular Shortcut refresh is waiting.": "当前没有等待中的蜂窝网络快捷指令续签。",
  "Apps you install from BariStore appear here.": "你从 BariStore 安装的 App 会显示在这里。",
  "A free Apple ID keeps them for 7 days: refresh them before that.": "免费 Apple ID 只能让它们保留 7 天：请在此之前刷新。",
  "Refresh them before they expire.": "请在过期前刷新它们。",
@@ -1060,7 +1058,7 @@
  "Private downloads cannot be shared.": "无法共享私人下载。",
  "App resources": "应用资源",
  "Disconnect provider": "断开提供商连接",
-"Install as a separate app?": "要作为独立应用安装吗？",
+ "Install as a separate app?": "要作为独立应用安装吗？",
  "Changing the Bundle ID installs a separate app; the current app and its data remain installed.": "更改 Bundle ID 会安装为一个独立应用；当前应用及其数据仍会保留。",
  "Invalid signing options.": "签名选项无效。",
  "LiveContainer apps are managed separately.": "LiveContainer 应用由独立流程管理。",
@@ -1069,5 +1067,8 @@
  "Only certificate signing uses this value; Apple ID signing ignores it.": "此值仅用于证书签名；Apple ID 签名会忽略它。",
  "The selected certificate profile must allow this Bundle ID.": "所选证书描述文件必须允许使用此 Bundle ID。",
  "Enter a valid Bundle ID, such as com.example.app.": "请输入有效的 Bundle ID，例如 com.example.app。",
- "Could not update the cellular Shortcut recovery record.": "无法更新蜂窝续签快捷指令的恢复记录。"
+ "Could not update the cellular Shortcut recovery record.": "无法更新蜂窝续签快捷指令的恢复记录。",
+ "Repeat 70 Times": "重复 70 次",
+ "The Shortcut waits one second between quick polls. Finish on DONE or FAILED. For NEEDS_APP, answer in BariStore and run the Shortcut again.": "快捷指令每秒进行一次快速轮询。收到 DONE 或 FAILED 后结束。收到 NEEDS_APP 时，请在 BariStore 回答，然后重新运行快捷指令。",
+ "The poll returns quickly; BariStore keeps the renewal worker running.": "轮询命令会迅速结束；BariStore 会继续运行续签工作程序。"
 }
