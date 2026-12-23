@@ -73,7 +73,9 @@ original **Repeat 70 Times**, Airplane Mode actions, and the Shadowrocket App In
 the duplicate `baristore` calls from inside state branches and the extra Shadowrocket intent that was incorrectly placed
 in a terminal branch. The remaining Shadowrocket intent does not expose a readable tunnel name, so verify its selected
 tunnel on the iPhone before using the renewal flow. The file is signed for import with Apple's official Shortcuts
-signing command; Apple receives a copy for validation.
+tunnel on the iPhone before using the renewal flow. This copy was signed through HubSign, a third-party service
+maintained by the RoutineHub community; the complete Shortcut file, including its retained Shadowrocket action, was
+sent to that service for signing. The original uploaded export remains unchanged.
 
 This is a separate, status-driven flow for renewing without Wi-Fi. Keep BariStore's Store page/server open in a-Shell
 while the task runs. The Shortcut starts or attaches to one BariStore worker with the short `Execute Command`

@@ -6,6 +6,7 @@ import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FIXTURE = os.path.join(ROOT, "tests", "fixtures", "cellular-renewal.workflow.shortcut")
+PACKAGED = os.path.join(ROOT, "baristore", "cellular-renewal.shortcut")
 
 
 class CellularShortcut(unittest.TestCase):
@@ -14,6 +15,10 @@ class CellularShortcut(unittest.TestCase):
         with open(FIXTURE, "rb") as f:
             cls.workflow = plistlib.load(f)
         cls.actions = cls.workflow["WFWorkflowActions"]
+
+    def test_packaged_shortcut_has_signed_file_magic(self):
+        with open(PACKAGED, "rb") as f:
+            self.assertEqual(f.read(4), b"AEA1")
 
     def test_starts_once_then_uses_only_quick_extension_commands(self):
         actions = self.actions
