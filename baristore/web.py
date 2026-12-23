@@ -605,7 +605,8 @@ def _options(r):
                            main_profile=r.get("main_profile") is True, keep_id=r.get("keep_id") is True,
                            rename=_s(r, "rename"),
                            use_cert_id=r.get("use_cert_id") is True, app_name=_s(r, "app_name"),
-                           workspace_note=_s(r, "workspace_note"), bundle_id=_s(r, "bundle_id"))
+                           workspace_note=_s(r, "workspace_note"), bundle_id=_s(r, "bundle_id"),
+                           extended_virtual_addressing=r.get("extended_virtual_addressing") is True)
 
 
 # The actions the log has no use for: those that read, poll or follow the page, and those that start a task, whose
@@ -616,7 +617,8 @@ QUIET = frozenset((
     "catalog_refresh", "copy", "dismiss", "wait_check", "link_done", "open_link", "open_shortcuts", "clashmi_profile",
     "pair", "login", "reauthenticate", "sources_import", "install", "install_local", "ipa_fetch", "lc_install", "lc_install_local",
     "sign_again", "refresh", "refresh_all", "delete", "jit", "add_home", "update_app", "update_all", "update", "place_pairing",
-    "revoke_certificate", "export_certificate", "import_certificate", "lc_certificate"))
+    "revoke_certificate", "export_certificate", "import_certificate", "lc_certificate",
+    "extended_virtual_addressing_profile"))
 BUSY = "BariStore is busy with another task: try again once it ends."
 
 
@@ -854,6 +856,25 @@ def action(app, r, web):
         if name == "app_ids":
             app.load_app_ids()
             return ok()
+        if name == "extended_virtual_addressing_profile":
+            from . import enterprise
+            signer = _s(r, "signer")
+            authorized = False
+            if signer and signer != "apple":
+                cert = enterprise.load(signer)
+                authorized = bool(cert and cert.entitlements.get(install.EXTENDED_VIRTUAL_ADDRESSING) is True)
+            elif signer == "apple":
+                identifier = _s(r, "reuse_id")
+                if identifier:
+                    apple = app.apple()
+                    team = app.team_checked(apple)
+                    portal = install.portal_mod.Portal(apple[0], apple[1])
+                    app_id = next((item for item in portal.app_ids(team.id) if item.identifier == identifier), None)
+                    if app_id is not None:
+                        profile = portal.profile(team.id, app_id)
+                        authorized = install.profile_allows_extended_virtual_addressing(profile)
+            return {"ok": True, "authorized": authorized,
+                    "compatible": install.supports_extended_virtual_addressing()}
         if name == "check_self_update":
             app.check_self_update()
             return ok()

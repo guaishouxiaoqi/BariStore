@@ -75,8 +75,11 @@ class Enterprise(Profile):
         return None
 
     def json(self):
+        from . import install
         ends = [x for x in [self.expires, self.info.not_after] + [p.expires for p in self.extensions] if x]
-        return {"memory": self.entitlements.get("com.apple.developer.kernel.increased-memory-limit") is True, "serial": self.serial, "name": self.name, "team": self.team, "team_name": self.team_name, "app_id": self.app_id,
+        return {"memory": self.entitlements.get("com.apple.developer.kernel.increased-memory-limit") is True,
+                "extended_virtual_addressing": self.entitlements.get(install.EXTENDED_VIRTUAL_ADDRESSING) is True,
+                "serial": self.serial, "name": self.name, "team": self.team, "team_name": self.team_name, "app_id": self.app_id,
                 # The first of them to end: the certificate, its profile or an extension profile (feature 12).
                 "expires": min(ends) if self.expires and ends else 0,
                 "extensions": [{"app_id": p.app_id, "name": p.name, "expires": p.expires} for p in self.extensions]}
@@ -260,6 +263,10 @@ def prepare_and_sign(ent, ipa_path, opts, previous, status, progress):
     (`opts.keep_id`, issue 57) a new app takes its own identifier, where the
     profile allows it."""
     from . import install
+    if opts.extended_virtual_addressing and opts.copy:
+        raise install.InstallError("Extended Virtual Addressing is not available for LiveContainer copies.")
+    if opts.extended_virtual_addressing and not install.supports_extended_virtual_addressing():
+        raise install.InstallError("This device needs iOS 14 or later for Extended Virtual Addressing.")
     if opts.bundle_id:
         if not _valid_bundle_id(opts.bundle_id):
             raise install.InstallError("Enter a valid Bundle ID, such as com.example.app.")
@@ -274,6 +281,9 @@ def prepare_and_sign(ent, ipa_path, opts, previous, status, progress):
     kept = previous and (previous[1].get(main.dir) or previous[0])
     if opts.use_cert_id and not ent.one_app():
         raise install.InstallError("Choose a certificate with an exact App ID.")
+    if opts.extended_virtual_addressing and \
+            ent.entitlements.get(install.EXTENDED_VIRTUAL_ADDRESSING) is not True:
+        raise install.InstallError("This profile does not allow Extended Virtual Addressing.")
     if opts.bundle_id:
         main_new = opts.bundle_id
     elif opts.use_cert_id:
@@ -301,9 +311,18 @@ def prepare_and_sign(ent, ipa_path, opts, previous, status, progress):
             entitlements["application-identifier"] = "%s.%s" % (ent.team, ent.app_id if ent.one_app() else ids[b.dir])
             profile = ent.data
         entitlements["com.apple.developer.team-identifier"] = ent.team
+        module_eav = False
         if opts.effects and b.dir == main.dir:
             from . import modules
+            module_eav = modules.effects(opts, main.id).get("entitlements", {}).get(
+                install.EXTENDED_VIRTUAL_ADDRESSING) is True
+            if module_eav and not install.supports_extended_virtual_addressing():
+                raise install.InstallError("This device needs iOS 14 or later for Extended Virtual Addressing.")
             modules.profile_effects(opts, main.id, entitlements)
+        if b.dir == main.dir and not opts.extended_virtual_addressing and not module_eav or \
+                b.dir != main.dir and (not opts.extended_virtual_addressing or
+                                       entitlements.get(install.EXTENDED_VIRTUAL_ADDRESSING) is not True):
+            entitlements.pop(install.EXTENDED_VIRTUAL_ADDRESSING, None)
         plan_bundles[b.dir] = bundle.Signing(ids[b.dir], profile, entitlements)
     try:
         chain = install.chain_for(ent.info)

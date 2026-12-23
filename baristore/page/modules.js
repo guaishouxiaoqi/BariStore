@@ -330,6 +330,33 @@ async function moduleProgram(id,bits,input=null) {
     });
   }finally{clearTimeout(timer);worker?.terminate();URL.revokeObjectURL(url);}
 }
+async function reviewExtendedVirtualAddressing(app,o,signer,then){
+  const p=cur(),version=p.kind==="app"?app.versions?.[p.v]:null;
+  const liveContainer=!!version?.copy||String(app.bundle_id||"").startsWith("com.kdt.livecontainer");
+  if(liveContainer){
+    if(o.extended_virtual_addressing)return inform({title:t("Extended Virtual Addressing"),message:t("Extended Virtual Addressing is not available for LiveContainer copies.")});
+    return then();
+  }
+  const check=await act("extended_virtual_addressing_profile",{signer,reuse_id:o.reuse_id||""},false);
+  if(!check.ok||!check.compatible||!check.authorized){
+    if(o.extended_virtual_addressing){
+      const reason=!check.ok?t("Could not verify Extended Virtual Addressing for this profile."):!check.compatible?t("This device needs iOS 14 or later for Extended Virtual Addressing."):t("This profile does not allow Extended Virtual Addressing.");
+      ask({title:t("Extended Virtual Addressing"),message:reason+" "+t("Continuing will turn off the previous Extended Virtual Addressing setting."),
+        ok:t("Continue without Extended Virtual Addressing"),run:()=>{
+          o.extended_virtual_addressing=false;
+          if(p.opts)p.opts.extended_virtual_addressing=false;
+          then();
+        }});
+      return;
+    }
+    return then();
+  }
+  ask({title:t("Extended Virtual Addressing"),message:t("This provisioning profile allows Extended Virtual Addressing. Enable it for this app?"),
+    html:()=>`<div class="card"><div class="li"><div class="grow"><div>${t("Use Extended Virtual Addressing")}</div></div>
+      <label class="switch"><input type="checkbox" id="extended-va" ${o.extended_virtual_addressing?"checked":""}><span></span></label></div></div>`,
+    ok:t("Continue"),check:()=>{o.extended_virtual_addressing=!!$("#extended-va")?.checked;
+      if(p.opts)p.opts.extended_virtual_addressing=o.extended_virtual_addressing;return true;},run:then});
+}
 function reviewInstall(app,o,then){
   const p=cur(), startRev=mods.rev;
   chooseSigner(app,async signer=>{
@@ -338,7 +365,7 @@ function reviewInstall(app,o,then){
       const memory=o.approval?.changes.increased_memory??o.increased_memory;
       if(memory && signer && signer!=="apple" && !S.setup.enterprise.find(c=>c.serial===signer)?.memory)
         return inform({title:t("Increased Memory Limit"),message:t("This profile does not allow Increased Memory Limit.")});
-      then(signer);
+      reviewExtendedVirtualAddressing(app,o,signer,()=>then(signer));
     };
     if(!o.processors.length)return proceed();
     if(incompatible(o.processors))return inform({title:t("Incompatible modules")});

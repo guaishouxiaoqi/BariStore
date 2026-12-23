@@ -1579,7 +1579,8 @@ class App:
         opts = install.Options(opts.remove_extensions, opts.increased_memory, opts.icon, v.get("copy") or "",
                                opts.main_profile, opts.keep_id, opts.rename, opts.effects,
                                use_cert_id=opts.use_cert_id, app_name=opts.app_name,
-                               workspace_note=opts.workspace_note, bundle_id=opts.bundle_id)
+                               workspace_note=opts.workspace_note, bundle_id=opts.bundle_id,
+                               extended_virtual_addressing=opts.extended_virtual_addressing)
         if not (opts.use_cert_id and job.enterprise is not None):
             reuse = replacing(e, reuse)
         done = self.sign_and_install(job, ipa_path, opts, reuse, e)
@@ -1671,7 +1672,8 @@ class App:
         if job.enterprise is None:
             opts = install.Options(opts.remove_extensions, opts.increased_memory, opts.icon, opts.copy,
                                    opts.main_profile, opts.keep_id, opts.rename, opts.effects,
-                                   app_name=opts.app_name, workspace_note=opts.workspace_note)
+                                   app_name=opts.app_name, workspace_note=opts.workspace_note,
+                                   extended_virtual_addressing=opts.extended_virtual_addressing)
         changed_id = job.enterprise is not None and (
             bool(opts.bundle_id and opts.bundle_id != entry.bundle_id) or
             bool(opts.use_cert_id and job.enterprise.one_app() and job.enterprise.app_id != entry.bundle_id))
@@ -1754,12 +1756,14 @@ class App:
             return install.Options(opts.remove_extensions, opts.increased_memory, opts.icon, opts.copy, False,
                                    opts.keep_id, opts.rename, opts.effects, use_cert_id=opts.use_cert_id,
                                    app_name=opts.app_name, workspace_note=opts.workspace_note,
-                                   bundle_id=opts.bundle_id)
+                                   bundle_id=opts.bundle_id,
+                                   extended_virtual_addressing=opts.extended_virtual_addressing)
         if pick == without:
             return install.Options(True, opts.increased_memory, opts.icon, opts.copy, keep_id=opts.keep_id,
                                    rename=opts.rename, effects=opts.effects, use_cert_id=opts.use_cert_id,
                                    app_name=opts.app_name,
-                                   workspace_note=opts.workspace_note, bundle_id=opts.bundle_id)
+                                   workspace_note=opts.workspace_note, bundle_id=opts.bundle_id,
+                                   extended_virtual_addressing=opts.extended_virtual_addressing)
         return None
 
     def _authorize_handoff(self, entry):
@@ -2292,17 +2296,20 @@ class App:
             raise TaskError("LiveContainer apps are managed separately.")
         if isinstance(changes, install.Options):
             return changes
-        allowed = {"app_name", "bundle_id", "use_cert_id", "workspace_note"}
+        allowed = {"app_name", "bundle_id", "use_cert_id", "workspace_note", "extended_virtual_addressing"}
         if not isinstance(changes, dict) or set(changes) - allowed:
             raise TaskError("Invalid signing options.")
         if any(not isinstance(changes.get(k, ""), str) for k in ("app_name", "bundle_id", "workspace_note")):
             raise TaskError("Invalid signing options.")
         if "use_cert_id" in changes and type(changes["use_cert_id"]) is not bool:
             raise TaskError("Invalid signing options.")
+        if "extended_virtual_addressing" in changes and type(changes["extended_virtual_addressing"]) is not bool:
+            raise TaskError("Invalid signing options.")
         app_name = changes.get("app_name", current.app_name or entry.name)
         bundle_id = changes.get("bundle_id", current.bundle_id)
         use_cert_id = changes.get("use_cert_id", current.use_cert_id)
         workspace_note = changes.get("workspace_note", current.workspace_note or entry.workspace_note)
+        extended_virtual_addressing = changes.get("extended_virtual_addressing", current.extended_virtual_addressing)
         if "bundle_id" in changes and not bundle_id and not use_cert_id:
             bundle_id = entry.original_id or ""
         if use_cert_id and bundle_id:
@@ -2310,7 +2317,7 @@ class App:
         return install.Options(current.remove_extensions, current.increased_memory, current.icon, current.copy,
                                current.main_profile, current.keep_id, current.rename, current.effects,
                                use_cert_id=use_cert_id, app_name=app_name, workspace_note=workspace_note,
-                               bundle_id=bundle_id)
+                               bundle_id=bundle_id, extended_virtual_addressing=extended_virtual_addressing)
 
     def update_app(self, bundle_id, expected=None, signing_options=None):
         """Installs the newer version over the app, keeping its App IDs,

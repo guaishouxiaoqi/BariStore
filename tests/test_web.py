@@ -61,15 +61,62 @@ class Web(unittest.TestCase):
 
     def test_device_install_options_are_parsed_without_changing_livecontainer_routes(self):
         options = web._options({"app_name": "Renamed", "workspace_note": "QA build", "use_cert_id": True,
-                                "keep_id": True, "bundle_id": "com.example.custom"})
+                                "keep_id": True, "bundle_id": "com.example.custom",
+                                "extended_virtual_addressing": True})
         self.assertEqual((options.app_name, options.workspace_note, options.bundle_id, options.use_cert_id,
-                          options.keep_id),
-                         ("Renamed", "QA build", "com.example.custom", False, False))
+                          options.keep_id, options.extended_virtual_addressing),
+                         ("Renamed", "QA build", "com.example.custom", False, False, True))
         from baristore import install
         self.assertFalse(install.Options.of({"use_cert_id": True, "keep_id": True}).keep_id)
         record = install.Installed(bundle_id="com.example.custom", options=options)
         self.assertEqual(install.Options.of(record.json()["options"]).bundle_id, "com.example.custom")
         self.assertEqual(record.signing_options().bundle_id, "com.example.custom")
+        self.assertTrue(record.signing_options().extended_virtual_addressing)
+
+    def test_extended_virtual_addressing_preflight_checks_the_selected_profile(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from baristore import enterprise, install
+        key = install.EXTENDED_VIRTUAL_ADDRESSING
+
+        def encoded(allowed):
+            return b"\x30\x80" + plistlib.dumps({"Entitlements": {key: allowed}}) + b"\x00\x00"
+
+        profile_allows = [True]
+
+        class FakePortal:
+            def app_ids(self, team):
+                return [SimpleNamespace(identifier="com.example.app")]
+
+            def profile(self, team, app_id):
+                return encoded(profile_allows[0])
+
+        portal = FakePortal()
+        certificate = SimpleNamespace(entitlements={key: True})
+        with patch.object(install, "supports_extended_virtual_addressing", return_value=True), \
+                patch.object(enterprise, "load", return_value=certificate):
+            result = web.action(self.app, {"action": "extended_virtual_addressing_profile", "signer": "CERT"}, self.web)
+            self.assertEqual(result, {"ok": True, "authorized": True, "compatible": True})
+        with patch.object(install, "supports_extended_virtual_addressing", return_value=True), \
+                patch.object(enterprise, "load", return_value=None):
+            result = web.action(self.app, {"action": "extended_virtual_addressing_profile", "signer": "CERT"}, self.web)
+            self.assertFalse(result["authorized"])
+
+        with patch.object(self.app, "apple", return_value=("account", "anisette")), \
+                patch.object(self.app, "team_checked", return_value=SimpleNamespace(id="TEAM")), \
+                patch.object(install.portal_mod, "Portal", return_value=portal), \
+                patch.object(install, "supports_extended_virtual_addressing", return_value=True):
+            request = {"action": "extended_virtual_addressing_profile", "signer": "apple",
+                       "reuse_id": "com.example.app"}
+            self.assertEqual(web.action(self.app, request, self.web),
+                             {"ok": True, "authorized": True, "compatible": True})
+            profile_allows[0] = False
+            self.assertFalse(web.action(self.app, request, self.web)["authorized"])
+            no_selected_profile = dict(request, reuse_id="")
+            self.assertFalse(web.action(self.app, no_selected_profile, self.web)["authorized"])
+        with patch.object(install, "supports_extended_virtual_addressing", return_value=False):
+            result = web.action(self.app, {"action": "extended_virtual_addressing_profile", "signer": "apple"}, self.web)
+            self.assertFalse(result["compatible"])
 
     def test_livecontainer_routes_ignore_device_signing_options(self):
         calls = []
@@ -92,7 +139,8 @@ class Web(unittest.TestCase):
                   "bundle_id": "com.example.custom"},
                  ("lc_install", ("app.key", 2, "offer"))),
                 ({"action": "lc_install_local", "path": "/tmp/app.ipa", "name": "App", "app_name": "Renamed",
-                  "workspace_note": "internal", "use_cert_id": True, "bundle_id": "com.example.custom"},
+                  "workspace_note": "internal", "use_cert_id": True, "bundle_id": "com.example.custom",
+                  "extended_virtual_addressing": True},
                  ("lc_install_local", ("/tmp/app.ipa",)))):
             self.assertEqual(web.action(fake, request, self.web), {"ok": True, "message": "started"})
             self.assertEqual(calls.pop(), expected)
@@ -138,7 +186,15 @@ class Web(unittest.TestCase):
                 "The selected certificate profile must allow this Bundle ID.",
                 "Enter a valid Bundle ID, such as com.example.app.", "Install as a separate app?",
                 "Changing the Bundle ID installs a separate app; the current app and its data remain installed.",
-                "Invalid signing options.", "LiveContainer apps are managed separately.")
+                "Invalid signing options.", "LiveContainer apps are managed separately.",
+                "Extended Virtual Addressing", "Use Extended Virtual Addressing",
+                "This profile does not allow Extended Virtual Addressing.",
+                "This provisioning profile allows Extended Virtual Addressing. Enable it for this app?",
+                "Could not verify Extended Virtual Addressing for this profile.",
+                "This device needs iOS 14 or later for Extended Virtual Addressing.",
+                "Extended Virtual Addressing is not available for LiveContainer copies.",
+                "Continuing will turn off the previous Extended Virtual Addressing setting.",
+                "Continue without Extended Virtual Addressing")
         for code in ("ar", "es", "fr", "ja", "pt", "ru", "tr", "zh", "zh-Hant"):
             with open(os.path.join(os.path.dirname(__file__), "..", "baristore", "lang", code + ".json"),
                       encoding="utf-8") as f:

@@ -522,6 +522,19 @@ class Sources(unittest.TestCase):
 
 
 class Install(unittest.TestCase):
+    def test_extended_virtual_addressing_options_round_trip_and_refresh(self):
+        enabled = install.Options(extended_virtual_addressing=True)
+        self.assertTrue(install.Options.of(enabled.json()).extended_virtual_addressing)
+        saved = install.Installed(original_id="com.example.app", options=enabled)
+        self.assertTrue(saved.signing_options().extended_virtual_addressing)
+        self.assertFalse(install.Options.of({}).extended_virtual_addressing)
+
+    def test_extended_virtual_addressing_needs_ios_14_or_later(self):
+        from unittest.mock import patch
+        for version, compatible in (("14", True), ("14.0", True), ("27.2", True), ("13.7", False), (None, False)):
+            with patch.object(install.ashell, "ios_version", return_value=version):
+                self.assertIs(install.supports_extended_virtual_addressing(), compatible, version)
+
     def test_livecontainer_url_round_trips(self):
         url = install.livecontainer_certificate_url(bytes([0xFB, 0xFF, 0xBF, 0x00, 0x3E]), "a b&c")
         self.assertEqual(url, "livecontainer://certificate?cert=%2B%2F%2B%2FAD4%3D&password=a%20b%26c")
@@ -613,6 +626,7 @@ class FakePortal:
 
     def __init__(self, cert):
         self.cert, self.added, self.profiles, self.memory, self.groups = cert, [], [], set(), {}
+        self.extended_virtual_addressing = False
 
     def group_id(self, team, group):
         return "grp-" + group
@@ -634,6 +648,8 @@ class FakePortal:
                 "get-task-allow": True, "com.apple.developer.team-identifier": team}
         if app.identifier in self.memory:
             ents[install.INCREASED_MEMORY] = True
+        if self.extended_virtual_addressing:
+            ents[install.EXTENDED_VIRTUAL_ADDRESSING] = True
         if app.identifier in self.groups:
             ents[bundle.APP_GROUPS] = [self.groups[app.identifier]]
         d = {"AppIDName": app.name, "Entitlements": ents, "DeveloperCertificates": [self.cert],
@@ -724,6 +740,37 @@ class MainProfile(unittest.TestCase):
                 self.assertEqual(ents["com.apple.developer.team-identifier"], self.TEAM)
                 # Increased Memory Limit is the app's: its extensions do not ask for it.
                 self.assertEqual(install.INCREASED_MEMORY in ents, d == self.MAIN, d)
+
+    def test_extended_virtual_addressing_requires_the_actual_profile_grant(self):
+        from unittest.mock import patch
+        with patch.object(install, "supports_extended_virtual_addressing", return_value=True):
+            self.portal.extended_virtual_addressing = True
+            prepared = self.sign(install.Options(extended_virtual_addressing=True, main_profile=True))
+            with zipfile.ZipFile(prepared.path) as z:
+                for d, exe in ((self.MAIN, "A"), (self.WIDGET, "W")):
+                    ents = plistlib.loads(helpers.blob_at(z.read(d + "/" + exe), 5)[8:])
+                    self.assertIs(ents.get(install.EXTENDED_VIRTUAL_ADDRESSING), True, d)
+
+            # A granted entitlement is not added just because it exists in the profile.
+            prepared = self.sign(install.Options(main_profile=True))
+            with zipfile.ZipFile(prepared.path) as z:
+                ents = plistlib.loads(helpers.blob_at(z.read(self.MAIN + "/A"), 5)[8:])
+                self.assertNotIn(install.EXTENDED_VIRTUAL_ADDRESSING, ents)
+
+            self.portal.extended_virtual_addressing = False
+            with self.assertRaisesRegex(install.InstallError, "profile does not allow Extended Virtual Addressing"):
+                self.sign(install.Options(extended_virtual_addressing=True))
+
+    def test_module_entitlement_request_still_requires_device_compatibility(self):
+        from unittest.mock import patch
+        from baristore import modules
+        self.portal.extended_virtual_addressing = True
+        options = install.Options(effects={"entitlements": ["module", "a" * 64]})
+        requested = {"entitlements": {install.EXTENDED_VIRTUAL_ADDRESSING: True}}
+        with patch.object(modules, "effects", return_value=requested), \
+                patch.object(install, "supports_extended_virtual_addressing", return_value=False):
+            with self.assertRaisesRegex(install.InstallError, "needs iOS 14 or later"):
+                self.sign(options)
 
     def test_an_app_id_for_each_without_it(self):
         prepared = self.sign(install.Options())

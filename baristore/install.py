@@ -14,7 +14,7 @@ import time
 import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 
-from . import der, icons, state, store
+from . import ashell, der, icons, state, store
 from .apple import portal as portal_mod
 from .device import services
 from .log import line as log
@@ -30,11 +30,30 @@ LIVECONTAINER_SIDESTORE = "livecontainer+sidestore"   # SideStore's files inside
 STIKDEBUG = "stikdebug"                       # reads the pairing file
 
 INCREASED_MEMORY = "com.apple.developer.kernel.increased-memory-limit"
+EXTENDED_VIRTUAL_ADDRESSING = "com.apple.developer.kernel.extended-virtual-addressing"
 IMPORT_INSTEAD = "Import that device's certificate instead"
 
 
 class InstallError(Exception):
     pass
+
+
+def supports_extended_virtual_addressing():
+    """Apple documents Extended Virtual Addressing for iOS/iPadOS 14 and later."""
+    version = ashell.ios_version()
+    try:
+        return int(version.split(".", 1)[0]) >= 14
+    except (AttributeError, ValueError):
+        return False
+
+
+def profile_allows_extended_virtual_addressing(profile):
+    """The profile itself, not a requested capability or app setting, grants it."""
+    try:
+        entitlements = bundle.profile_plist(profile).get("Entitlements")
+    except (bundle.BundleError, ValueError, TypeError):
+        return False
+    return isinstance(entitlements, dict) and entitlements.get(EXTENDED_VIRTUAL_ADDRESSING) is True
 
 
 class RegistryError(InstallError):
@@ -68,11 +87,12 @@ class Options:
     exact App ID as the main bundle identifier (mutually exclusive with
     keep_id); bundle_id: an optional main Bundle ID used only when signing
     with a certificate; app_name: the app's display name; workspace_note: a
-    note kept only in BariStore's local app record."""
+    note kept only in BariStore's local app record; extended_virtual_addressing:
+    include the entitlement only when the selected profile grants it and iOS supports it."""
 
     def __init__(self, remove_extensions=False, increased_memory=False, icon="", copy="", main_profile=False,
                  keep_id=False, rename="", effects=None, use_cert_id=False, app_name="", workspace_note="",
-                 bundle_id=""):
+                 bundle_id="", extended_virtual_addressing=False):
         self.remove_extensions, self.increased_memory, self.icon = remove_extensions, increased_memory, icon
         self.rename = clean_name(rename)
         self.effects = dict(effects) if isinstance(effects, dict) else {}
@@ -84,13 +104,15 @@ class Options:
         self.use_cert_id = use_cert_id is True and not self.bundle_id
         self.keep_id = keep_id is True and not self.use_cert_id and not self.bundle_id
         self.app_name, self.workspace_note = clean(app_name, 80), clean(workspace_note, 160)
+        self.extended_virtual_addressing = extended_virtual_addressing is True
 
     def json(self):
         return {"remove_extensions": self.remove_extensions, "increased_memory": self.increased_memory,
                 "icon": self.icon, "copy": self.copy, "main_profile": self.main_profile, "keep_id": self.keep_id,
                 "rename": self.rename, **({"effects": self.effects} if self.effects else {}),
                 "use_cert_id": self.use_cert_id, "app_name": self.app_name, "workspace_note": self.workspace_note,
-                "bundle_id": self.bundle_id}
+                "bundle_id": self.bundle_id,
+                "extended_virtual_addressing": self.extended_virtual_addressing}
 
     @classmethod
     def of(cls, d):
@@ -99,7 +121,8 @@ class Options:
         return cls(d.get("remove_extensions") is True, d.get("increased_memory") is True, text("icon"), text("copy"),
                    d.get("main_profile") is True, d.get("keep_id") is True, text("rename"), d.get("effects"),
                    use_cert_id=d.get("use_cert_id") is True, app_name=text("app_name"),
-                   workspace_note=text("workspace_note"), bundle_id=text("bundle_id"))
+                   workspace_note=text("workspace_note"), bundle_id=text("bundle_id"),
+                   extended_virtual_addressing=d.get("extended_virtual_addressing") is True)
 
 
 # Installed: what BariStore keeps of an app it installed (installed.json).
@@ -162,7 +185,8 @@ class Installed:
         o = self.options
         return Options(o.remove_extensions, o.increased_memory or self.increased_memory, o.icon, o.copy,
                        o.main_profile, o.keep_id, o.rename, o.effects, use_cert_id=o.use_cert_id,
-                       app_name=o.app_name, workspace_note=o.workspace_note, bundle_id=o.bundle_id)
+                       app_name=o.app_name, workspace_note=o.workspace_note, bundle_id=o.bundle_id,
+                       extended_virtual_addressing=o.extended_virtual_addressing)
 
 
 def custom_identifier(typed, team):
@@ -616,6 +640,10 @@ def prepare_and_sign(ctx, holder, ipa_path, opts, status, progress):
         app_ids[b.dir] = found
     if ids[main.dir] not in sh.on_device:
         sh.on_device.append(ids[main.dir])
+    if opts.extended_virtual_addressing and opts.copy:
+        raise InstallError("Extended Virtual Addressing is not available for LiveContainer copies.")
+    if opts.extended_virtual_addressing and not supports_extended_virtual_addressing():
+        raise InstallError("This device needs iOS 14 or later for Extended Virtual Addressing.")
     group = livecontainer_group(team) if opts.copy else group_for(main.id, team, ipa)
     group_id = portal.group_id(team, group) if group else None
     if group:
@@ -648,6 +676,9 @@ def prepare_and_sign(ctx, holder, ipa_path, opts, status, progress):
     increased_memory = profiles[main.dir][2].get(INCREASED_MEMORY) is True
     if opts.increased_memory and not increased_memory:
         log("install: Apple's profile for %s has no Increased Memory Limit" % main.name)
+    if opts.extended_virtual_addressing and \
+            profiles[main.dir][2].get(EXTENDED_VIRTUAL_ADDRESSING) is not True:
+        raise InstallError("This profile does not allow Extended Virtual Addressing.")
     if len(own) < len(apps):
         log("install: %d extension%s signed with the profile of %s" % (
             len(apps) - len(own), "" if len(apps) - len(own) == 1 else "s", ids[main.dir]))
@@ -662,9 +693,17 @@ def prepare_and_sign(ctx, holder, ipa_path, opts, status, progress):
             entitlements.pop(INCREASED_MEMORY, None)
         entitlements["application-identifier"] = "%s.%s" % (team, app_id)
         entitlements["com.apple.developer.team-identifier"] = team
+        module_eav = False
         if opts.effects and b.dir == main.dir:
             from . import modules
+            module_eav = modules.effects(opts, main.id).get("entitlements", {}).get(EXTENDED_VIRTUAL_ADDRESSING) is True
+            if module_eav and not supports_extended_virtual_addressing():
+                raise InstallError("This device needs iOS 14 or later for Extended Virtual Addressing.")
             modules.profile_effects(opts, main.id, entitlements)
+        if b.dir == main.dir and not opts.extended_virtual_addressing and not module_eav or \
+                b.dir != main.dir and (not opts.extended_virtual_addressing or
+                                       entitlements.get(EXTENDED_VIRTUAL_ADDRESSING) is not True):
+            entitlements.pop(EXTENDED_VIRTUAL_ADDRESSING, None)
         plan_bundles[b.dir] = bundle.Signing(ids[b.dir], profile, entitlements)
     # Bundle names alone are not proof of origin. Before embedding the
     # private key, let the host check the user's grant for this exact IPA.

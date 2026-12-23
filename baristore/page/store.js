@@ -158,7 +158,7 @@ function freshOpts() {
   return { remove_extensions: !!S.settings.remove_extensions, increased_memory: !!S.settings.increased_memory,
            main_profile: mainProfileOn(), keep_id: S.settings.keep_id !== false, reuse_id: null, reuse_extensions: false,
            custom_id: "", bundle_id: "", app_name: "", workspace_note: "", use_cert_id: false, icon: "",
-           icon_url: "" };
+           icon_url: "", extended_virtual_addressing: false };
 }
 /** The app of an install page: a store app, or an added IPA. */
 const pageApp = (p) => p.kind === "local" ? p.ipa : appOf(p.key);
@@ -182,6 +182,7 @@ function copyDefaults(app, p) {
   o.main_profile = !!copy.options.main_profile;
   o.app_name = copy.options.app_name || "";
   o.workspace_note = copy.workspace_note || copy.options.workspace_note || "";
+  o.extended_virtual_addressing = !!copy.options.extended_virtual_addressing;
   o.bundle_id = copy.options.bundle_id || "";
   o.icon = copy.options.icon || "";
   o.icon_url = o.icon ? "custom:" + o.icon : "";
@@ -393,6 +394,7 @@ function advancedSummary(app, p) {
   if (S.setup.signed_in) parts.push(idChoice(app, p.opts).title);
   if (p.opts.remove_extensions) parts.push(t("Remove extensions"));
   if (p.opts.increased_memory) parts.push(t("Increased Memory Limit"));
+  if (p.opts.extended_virtual_addressing) parts.push(t("Extended Virtual Addressing"));
   if (p.opts.keep_id && !p.opts.use_cert_id && !p.opts.bundle_id) parts.push(t("Keep original ID"));
   if (p.opts.use_cert_id) parts.push(t("Use certificate's Bundle ID"));
   if (p.opts.bundle_id) parts.push(t("Edit Bundle ID"));
@@ -623,6 +625,7 @@ function installOpts(app, p) {
            main_profile: !!o.main_profile && !o.remove_extensions,
            keep_id: !!o.keep_id && !o.use_cert_id && !o.bundle_id,
            use_cert_id: !!o.use_cert_id, bundle_id: o.bundle_id, app_name: o.app_name, workspace_note: o.workspace_note,
+           extended_virtual_addressing: !!o.extended_virtual_addressing,
            reuse_id: c?.custom ? "" : c?.id || "", custom_id: c?.custom ? o.custom_id.trim() : "",
            reuse_extensions: !!(o.reuse_extensions && extensionsToo(c, p)?.ok) };
 }
