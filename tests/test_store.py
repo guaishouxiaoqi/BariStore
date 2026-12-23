@@ -1657,6 +1657,41 @@ class MobileData(NetCase):
         a.on_mobile_data = None
         self.assertFalse(a.mobile_data())
 
+    def test_cellular_job_tries_hotspot_then_keeps_airplane_fallback(self):
+        from unittest.mock import patch
+        from baristore.pairing import netinfo
+        a = self.app
+        a.step = lambda text, **kwargs: None
+        a.mobile_data = lambda jit=False: True
+        a.i["setup"]["devmode"] = True
+        a.apple = lambda: ("account", "session")
+        a.team_checked = lambda apple: portal.Team("TEAM", "Me", "free", True)
+        a.device_ids = lambda current: ("udid", "iPhone")
+        a.airplane = lambda **kwargs: self.fail("successful hotspot route should not switch radios")
+        a.device = lambda **kwargs: "hotspot-session"
+        job = a.job("apple")
+        self.assertTrue(job.cellular)
+        with patch.object(netinfo, "personal_hotspot_address", return_value="172.20.10.1"):
+            self.assertEqual(job.session, "hotspot-session")
+        self.assertTrue(job.hotspot)
+        self.assertTrue(job.hotspot_tried)
+
+        job._session, job.hotspot, job.hotspot_tried = None, False, False
+        attempts = []
+        def failed_device(**kwargs):
+            attempts.append(kwargs)
+            raise self.session.NoRoute("unreachable")
+        a.device = failed_device
+        a.airplane = lambda **kwargs: "airplane-session"
+        with patch.object(netinfo, "personal_hotspot_address", return_value="172.20.10.1"):
+            self.assertEqual(job.session, "airplane-session")
+        self.assertFalse(job.hotspot)
+        self.assertTrue(job.hotspot_tried)
+        self.assertEqual(len(attempts), 1)
+        job._session = None
+        self.assertEqual(job.session, "airplane-session")
+        self.assertEqual(len(attempts), 1)
+
     def run_task(self, job, request):
         a = self.app
         self.assertTrue(a.spawn("Installing A", request, job))

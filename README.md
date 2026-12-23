@@ -76,8 +76,11 @@ you like) and Open an app with JIT.
 - **All 3 app slots stay yours:** BariStore runs inside a-Shell or a-Shell mini.
 - **Refresh in seconds:** only the profiles are renewed, nothing is signed or sent again. A refresh never changes
   an app's version; its one-line answer says how long the apps last.
-- **Off Wi-Fi too:** on mobile data BariStore talks to Apple and downloads there, then asks for Airplane Mode for
-  the step on the device; JIT works in Airplane Mode as it is. Every task can be cancelled.
+- **Off Wi-Fi too:** on mobile data BariStore talks to Apple and downloads there. This branch experimentally tries
+  the device connection through Personal Hotspot when iOS exposes `bridge100`; if that route is unavailable or
+  cannot be established, the existing Airplane Mode plus loopback VPN path remains the fallback. A device that
+  is not paired still needs pairing first. The hotspot route has not yet been verified on a real device and is
+  not pure-cellular support. JIT works in Airplane Mode as before. Every task can be cancelled.
 - **Swipe like iOS:** back from anywhere on a page; at a tab's home the screen's left edge asks whether to quit.
 - **JIT with one tap** for emulators and other JIT apps, inside LiveContainer too: My Apps › In LiveContainer
   lists LiveContainer's apps with their updates, and opens one with JIT at once.

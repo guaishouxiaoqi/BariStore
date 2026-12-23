@@ -443,6 +443,15 @@ class WifiInterface(unittest.TestCase):
         self.assertIsNone(netinfo.discover()["wifi"])
         self.assertTrue(netinfo.cellular_up())
 
+    def test_personal_hotspot_bridge_is_a_separate_candidate(self):
+        text = EN2.replace("\tinet 192.168.1.7 netmask 0xffffff00 broadcast 192.168.1.255\n", "")
+        netinfo.run_ifconfig = lambda: (text, "subprocess")
+        self.assertEqual(netinfo.personal_hotspot_address(), "172.20.10.1")
+        self.assertFalse(netinfo.wifi_joined(), "bridge100 is not a Wi-Fi interface")
+        no_bridge = text[:text.index("bridge100:")] + text[text.index("utun4:"):]
+        netinfo.run_ifconfig = lambda: (no_bridge, "subprocess")
+        self.assertIsNone(netinfo.personal_hotspot_address())
+
     def test_airplane_mode(self):
         # Mobile data has no address: JIT goes through LocalDevVPN alone (session.route).
         text = EN2.replace("\tinet 192.168.1.7 netmask 0xffffff00 broadcast 192.168.1.255\n", "").replace(
