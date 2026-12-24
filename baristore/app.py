@@ -3025,36 +3025,18 @@ class App:
         log("home: the profile for %s was sent" % target.label)
         return "Downloaded. In Settings, tap Profile Downloaded, then Install."
 
-    def import_cellular_shortcut(self, keep_running):
-        """Hand the packaged, owner-exported Shortcut to Safari while a-Shell is kept alive."""
-        from . import web
+    def import_cellular_shortcut(self):
+        """Open the cellular Shortcut's signed branch URL directly in Shortcuts."""
         path = os.path.join(os.path.dirname(__file__), "cellular-renewal.shortcut")
         if not os.path.isfile(path):
             raise TaskError("The Shortcut file is not available in this build.")
-        share = web.Share(path, "application/octet-stream", attachment=True)
-        end = keep_running(SAFARI_WAIT)
-
-        def close():
-            share.close()
-            end()
-        try:
-            self.step("Opening Safari")
-            if not self.open_app(share.url()):
-                raise TaskError("The browser did not open.")
-            self.step("Waiting for Safari")
-            until = time.monotonic() + SAFARI_WAIT
-            while not share.done():
-                time.sleep(0.25)
-                self.check_cancel()
-                if time.monotonic() > until:
-                    raise TaskError("Safari did not request the file. Try again.")
-        except BaseException:
-            close()
-            raise
-        timer = threading.Timer(max(0.0, min(SAFARI_AGAIN, until - time.monotonic())), close)
-        timer.daemon = True
-        timer.start()
-        return "Downloaded. Open the file and tap Add Shortcut."
+        from . import BRANCH, REPOSITORY
+        remote = "https://raw.githubusercontent.com/%s/%s/baristore/cellular-renewal.shortcut" % (REPOSITORY, BRANCH)
+        url = "shortcuts://import-shortcut?" + urllib.parse.urlencode(
+            {"url": remote, "name": "BariStore续签-蜂窝网络"})
+        if not self.open_app(url):
+            raise TaskError("Shortcuts did not open. Try again.")
+        return "Opened Shortcuts. Review the Shortcut and tap Add Shortcut."
 
     def lc_certificate(self):
         """LiveContainer stores the certificate (JIT-less mode) from its

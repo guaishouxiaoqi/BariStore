@@ -974,8 +974,10 @@ def action(app, r, web):
         if name == "open_shortcuts":
             return ok("opened" if app.open_app("shortcuts://") else "")
         if name == "import_cellular_shortcut":
-            return started("Opening Safari", lambda a: a.import_cellular_shortcut(web.bridge.keep_running),
-                           retry=False, renew=False)
+            try:
+                return ok(app.import_cellular_shortcut())
+            except TaskError as e:
+                return {"ok": False, "message": str(e)}
         if name == "clashmi_profile":
             # Clash Mi's own link for a profile (its SchemeHandler's install-config): it opens its Add Profile with ours.
             link = "clashmi://install-config?" + urllib.parse.urlencode({"url": LOOPBACK_PROFILE, "name": "BariStore"})

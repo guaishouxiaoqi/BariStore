@@ -223,7 +223,7 @@ VIEWS.shortcuts = (p) => {
     ${card("cellular", t("Refresh all over cellular"), t("The Shortcut reads each returned status and changes Airplane Mode. Keep BariStore open in a-Shell."),
       `${run("baristore refresh --shortcut-start", "No")}${step(t("Repeat 70 Times"))}${run("baristore refresh --shortcut-poll", "No")}${step("<code>AIRPLANE_ON</code> / <code>AIRPLANE_OFF</code> / <code>VPN_CONNECT</code>", t("The poll returns quickly; BariStore keeps the renewal worker running."))}`,
       t("The Shortcut waits one second between quick polls. Finish on DONE or FAILED. For NEEDS_APP, answer in BariStore and run the Shortcut again."),
-      `<div class="btns"><button class="btn" onclick="importCellularShortcut()">${t("Import the complete Shortcut")}</button></div><p class="muted small">${t("Open the file in iOS and tap Add Shortcut to add it.")}</p>`)}
+      `<div class="btns"><button class="btn" onclick="importCellularShortcut()">${t("Import the complete Shortcut")}</button></div><p class="muted small">${t("Shortcuts opens the signed Shortcut directly. Review it and tap Add Shortcut.")}</p>`)}
     ${card("auto", t("Refresh by itself"), t("Runs Refresh all every day. Make Refresh all first."),
       `${step(t("Automation › New Automation"), t("Time of Day, Daily (or When Charger Is Connected), Run Immediately."))}
       ${step(t("Run Shortcut: Refresh all"))}`, t("Needs Wi-Fi with the loopback VPN; off Wi-Fi, the notification says so."))}
@@ -251,7 +251,7 @@ function addHome(app) {
 }
 function importCellularShortcut() {
   haptic();
-  act("import_cellular_shortcut").then((r) => { if (!r.ok) toast(r.message, true); });
+  act("import_cellular_shortcut").then((r) => { if (r.message) toast(r.message, !r.ok); });
 }
 async function copyText(text) {
   const r = await act("copy", { text });

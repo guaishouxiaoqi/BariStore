@@ -63,10 +63,13 @@ again."). Apps signed with a certificate need no refresh and are counted apart.
 
 ## Refresh all over cellular
 
-On BariStore's **Shortcuts** page, use **Import the complete Shortcut** on the cellular-renewal card. BariStore sends the
-packaged `.shortcut` file to Safari from a temporary local address and keeps a-Shell alive while iOS requests it. Open
-the file iOS presents and tap **Add Shortcut**; iOS still requires the user's confirmation. The button imports a real
-Shortcut file, not a set of manual setup steps.
+On BariStore's **Shortcuts** page, tap **Import the complete Shortcut** on the cellular-renewal card. BariStore opens
+Shortcuts with the legacy `shortcuts://import-shortcut?url=…` route; Shortcuts fetches the signed file from the
+[experimental branch's public Raw URL](https://raw.githubusercontent.com/guaishouxiaoqi/BariStore/cellular-shortcut-fix/baristore/cellular-renewal.shortcut). Safari is not used to download it. Review the Shortcut and tap **Add Shortcut**; iOS still requires your confirmation.
+
+This import route is not documented in Apple's current Shortcuts URL-scheme guide, which documents opening, creating,
+and running shortcuts. It is an experimental remote-URL handoff and still needs validation on the target iPhone/iOS
+version. Apple's documented sharing flow also requires the recipient to tap **Get Shortcut** or **Add Shortcut**.
 
 The packaged file is the owner's device-tested export, copied unchanged to `baristore/cellular-renewal.shortcut`. Its
 original upload is preserved. Keep its tested a-Shell action pairing and settings when importing or editing it.
