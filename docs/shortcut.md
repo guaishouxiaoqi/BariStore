@@ -63,16 +63,23 @@ again."). Apps signed with a certificate need no refresh and are counted apart.
 
 ## Refresh all over cellular
 
-On BariStore's **Shortcuts** page, tap **Import the complete Shortcut** on the cellular-renewal card. BariStore opens
-Shortcuts with the legacy `shortcuts://import-shortcut?url=…` route; Shortcuts fetches the signed file from the
-[experimental branch's public Raw URL](https://raw.githubusercontent.com/guaishouxiaoqi/BariStore/cellular-shortcut-fix/baristore/cellular-renewal.shortcut). Safari is not used to download it. Review the Shortcut and tap **Add Shortcut**; iOS still requires your confirmation.
+On BariStore's **Shortcuts** page, open the cellular-renewal card and tap **Import the complete Shortcut**. BariStore
+preloads its packaged `.shortcut` file, then calls iOS's native share sheet from the tap. Choose **Shortcuts** if it is
+offered, review the shortcut, and confirm **Add Shortcut**. iOS does not document or guarantee Shortcuts as a share-sheet
+destination for every runtime, so its availability must be checked on the iPhone.
 
-This import route is not documented in Apple's current Shortcuts URL-scheme guide, which documents opening, creating,
-and running shortcuts. It is an experimental remote-URL handoff and still needs validation on the target iPhone/iOS
-version. Apple's documented sharing flow also requires the recipient to tap **Get Shortcut** or **Add Shortcut**.
+[Apple documents sharing shortcut files](https://support.apple.com/guide/shortcuts/share-shortcuts-apdf01f8c054/ios) and the
+recipient's Add Shortcut confirmation; [its URL-scheme guide](https://support.apple.com/guide/shortcuts/run-a-shortcut-from-a-url-apd624386f42/ios)
+covers running an existing shortcut, not importing an arbitrary file. The page uses the [Web Share API](https://developer.mozilla.org/en-US/docs/Web/API/Web_Share_API),
+which must be called from a user action and whose file-sharing support depends on the browser runtime.
 
-The packaged file is the owner's device-tested export, copied unchanged to `baristore/cellular-renewal.shortcut`. Its
-original upload is preserved. Keep its tested a-Shell action pairing and settings when importing or editing it.
+If Shortcuts is not listed, close the share sheet and tap **Open in Safari** on the same card. This restores the previously
+device-confirmed Safari download route; open the downloaded file in Shortcuts and confirm **Add Shortcut**. Safari remains
+available even when the share sheet opens successfully. If file sharing is unsupported or fails, BariStore also falls
+back to the Safari route automatically; cancelling the share sheet does not open Safari.
+
+The `.shortcut` bytes are served directly from the packaged `baristore/cellular-renewal.shortcut` file. Keep the tested
+a-Shell action pairing and settings when importing or editing it; the original user upload remains separate and unchanged.
 
 This is a separate, status-driven flow for renewing without Wi-Fi. Keep BariStore's Store page/server open in a-Shell
 while the task runs. The device-tested Shortcut runs `baristore refresh --shortcut-start` once before the loop with

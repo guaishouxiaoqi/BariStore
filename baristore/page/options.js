@@ -1,5 +1,7 @@
 "use strict";
 // ---------------------------------------------------------------- options
+let cellularShortcutFile = null;
+let cellularShortcutLoading = false;
 function confirmEnterpriseStop(serial) {
   ask({ title: "Remove the certificate?", message: "BariStore forgets it. Apps it signed stay until its profile expires.",
     ok: "Remove", danger: true, run: async () => {
@@ -177,6 +179,7 @@ function removeScript(id, name) {
 
 // ---------------------------------------------------------------- shortcuts
 VIEWS.shortcuts = (p) => {
+  prepareCellularShortcut();
   const step = (what, more) => `<li><div>${what}</div>${more ? `<div class="muted small">${more}</div>` : ""}</li>`;
   // iOS's own Set VPN (owner, 1.4.2: Clash Mi's ON/OFF did not work). It asks for the connection and goes on; no
   // Wait after it: a task waits for the VPN itself (session.VPN_WAIT).
@@ -223,7 +226,7 @@ VIEWS.shortcuts = (p) => {
     ${card("cellular", t("Refresh all over cellular"), t("The Shortcut reads each returned status and changes Airplane Mode. Keep BariStore open in a-Shell."),
       `${run("baristore refresh --shortcut-start", "No")}${step(t("Repeat 70 Times"))}${run("baristore refresh --shortcut-poll", "No")}${step("<code>AIRPLANE_ON</code> / <code>AIRPLANE_OFF</code> / <code>VPN_CONNECT</code>", t("The poll returns quickly; BariStore keeps the renewal worker running."))}`,
       t("The Shortcut waits one second between quick polls. Finish on DONE or FAILED. For NEEDS_APP, answer in BariStore and run the Shortcut again."),
-      `<div class="btns"><button class="btn" onclick="importCellularShortcut()">${t("Import the complete Shortcut")}</button></div><p class="muted small">${t("Shortcuts opens the signed Shortcut directly. Review it and tap Add Shortcut.")}</p>`)}
+      `<div class="btns"><button class="btn" id="cellularShortcutShare"${cellularShortcutFile ? "" : " disabled"} onclick="shareCellularShortcut()">${t("Import the complete Shortcut")}</button><button class="btn sec" onclick="downloadCellularShortcut()">${t("Open in Safari")}</button></div><p class="muted small">${t("Share the Shortcut file. Choose Shortcuts in the share sheet to add it. If Shortcuts is not listed, use Open in Safari to download it.")}</p><p class="muted small" id="cellularShortcutLoad">${cellularShortcutFile ? "" : t("Loading…")}</p>`)}
     ${card("auto", t("Refresh by itself"), t("Runs Refresh all every day. Make Refresh all first."),
       `${step(t("Automation › New Automation"), t("Time of Day, Daily (or When Charger Is Connected), Run Immediately."))}
       ${step(t("Run Shortcut: Refresh all"))}`, t("Needs Wi-Fi with the loopback VPN; off Wi-Fi, the notification says so."))}
@@ -249,9 +252,33 @@ function addHome(app) {
   haptic();
   act("add_home", { app }).then((r) => { if (!r.ok) toast(r.message, true); });
 }
-function importCellularShortcut() {
+function prepareCellularShortcut() {
+  if (cellularShortcutFile || cellularShortcutLoading) return;
+  cellularShortcutLoading = true;
+  act("cellular_shortcut_file").then((r) => {
+    cellularShortcutLoading = false;
+    if (r.ok && r.file?.base64) cellularShortcutFile = r.file;
+    const button = document.getElementById("cellularShortcutShare");
+    if (button) button.disabled = !cellularShortcutFile;
+    const status = document.getElementById("cellularShortcutLoad");
+    if (status) status.textContent = cellularShortcutFile ? "" : (r.message || t("The Shortcut file is not available in this build."));
+  }).catch(() => {
+    cellularShortcutLoading = false;
+    const status = document.getElementById("cellularShortcutLoad");
+    if (status) status.textContent = t("BariStore did not answer.");
+  });
+}
+function shareCellularShortcut() {
   haptic();
-  act("import_cellular_shortcut").then((r) => { if (r.message) toast(r.message, !r.ok); });
+  if (!cellularShortcutFile) return;
+  shareFile(cellularShortcutFile, startCellularShortcutSafariDownload);
+}
+function startCellularShortcutSafariDownload() {
+  act("download_cellular_shortcut").then((r) => { if (!r.ok) toast(r.message, true); });
+}
+function downloadCellularShortcut() {
+  haptic();
+  startCellularShortcutSafariDownload();
 }
 async function copyText(text) {
   const r = await act("copy", { text });

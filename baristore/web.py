@@ -973,11 +973,14 @@ def action(app, r, web):
             return ok("Copied." if ashell.copy(_s(r, "text")) else "")
         if name == "open_shortcuts":
             return ok("opened" if app.open_app("shortcuts://") else "")
-        if name == "import_cellular_shortcut":
+        if name == "cellular_shortcut_file":
             try:
-                return ok(app.import_cellular_shortcut())
+                return {"ok": True, "file": app.cellular_shortcut_file()}
             except TaskError as e:
                 return {"ok": False, "message": str(e)}
+        if name == "download_cellular_shortcut":
+            return started("Opening Safari", lambda a: a.download_cellular_shortcut(web.bridge.keep_running),
+                           retry=False, renew=False)
         if name == "clashmi_profile":
             # Clash Mi's own link for a profile (its SchemeHandler's install-config): it opens its Add Profile with ours.
             link = "clashmi://install-config?" + urllib.parse.urlencode({"url": LOOPBACK_PROFILE, "name": "BariStore"})

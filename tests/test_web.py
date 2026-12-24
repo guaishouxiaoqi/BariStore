@@ -7,6 +7,7 @@ Shortcut's task taken by the running store only while it is in front.
     python3 -I tests/test_web.py"""
 
 import http.client
+import base64
 import hashlib
 import json
 import os
@@ -201,8 +202,8 @@ class Web(unittest.TestCase):
                 "Repeat 70 Times",
                 "The Shortcut waits one second between quick polls. Finish on DONE or FAILED. For NEEDS_APP, answer in BariStore and run the Shortcut again.",
                 "The poll returns quickly; BariStore keeps the renewal worker running.",
-                "Import the complete Shortcut", "Shortcuts opens the signed Shortcut directly. Review it and tap Add Shortcut.",
-                "Opened Shortcuts. Review the Shortcut and tap Add Shortcut.", "Shortcuts did not open. Try again.",
+                "Import the complete Shortcut",
+                "Share the Shortcut file. Choose Shortcuts in the share sheet to add it. If Shortcuts is not listed, use Open in Safari to download it.",
                 "The Shortcut file is not available in this build.")
         for code in ("ar", "es", "fr", "ja", "pt", "ru", "tr", "zh", "zh-Hant"):
             with open(os.path.join(os.path.dirname(__file__), "..", "baristore", "lang", code + ".json"),
@@ -241,8 +242,7 @@ class Web(unittest.TestCase):
         self.assertEqual(json.loads(data)["busy"], False)
         self.assertTrue(self.web.answers())
 
-    def test_import_cellular_shortcut_opens_the_signed_remote_url_in_shortcuts(self):
-        from baristore import BRANCH, REPOSITORY
+    def test_cellular_shortcut_file_action_returns_the_exact_packaged_file(self):
         path = os.path.join(os.path.dirname(app_mod.__file__), "cellular-renewal.shortcut")
         with open(path, "rb") as f:
             expected = f.read()
@@ -250,32 +250,55 @@ class Web(unittest.TestCase):
         self.assertGreater(len(expected), 1000)
         self.assertEqual(hashlib.sha256(expected).hexdigest(),
                          "2b116f237e83b6b73f87c0c9441154d6d7813f0a6b0cbf96579ecb6345639f4c")
-        opened = []
-        app = app_mod.App()
-        app.open_app = lambda url: opened.append(url) or True
-        message = app.import_cellular_shortcut()
-        expected_file = "https://raw.githubusercontent.com/%s/%s/baristore/cellular-renewal.shortcut" % (
-            REPOSITORY, BRANCH)
-        self.assertEqual(message, "Opened Shortcuts. Review the Shortcut and tap Add Shortcut.")
-        self.assertEqual(len(opened), 1)
-        direct = urllib.parse.urlsplit(opened[0])
-        self.assertEqual((direct.scheme, direct.netloc), ("shortcuts", "import-shortcut"))
-        query = urllib.parse.parse_qs(direct.query)
-        self.assertEqual(query.get("url"), [expected_file])
-        self.assertEqual(query.get("name"), ["BariStore续签-蜂窝网络"])
-        self.assertNotIn("silent", query)
+        reply = self.action(action="cellular_shortcut_file")
+        self.assertTrue(reply["ok"])
+        self.assertEqual(reply["file"]["name"], "BariStore续签-蜂窝网络.shortcut")
+        self.assertEqual(reply["file"]["type"], "application/octet-stream")
+        self.assertEqual(base64.b64decode(reply["file"]["base64"]), expected)
 
-    def test_import_cellular_shortcut_web_action_returns_direct_handoff(self):
+    def test_download_cellular_shortcut_action_starts_the_safari_fallback(self):
         from unittest.mock import patch
-        message = "Opened Shortcuts. Review the Shortcut and tap Add Shortcut."
-        with patch.object(self.app, "import_cellular_shortcut", return_value=message):
-            self.assertEqual(self.action(action="import_cellular_shortcut"), {"ok": True, "message": message})
+        with patch.object(self.app, "spawn", return_value=True) as spawn:
+            self.assertEqual(self.action(action="download_cellular_shortcut"), {"ok": True, "message": "started"})
+            self.assertEqual(spawn.call_args.args[0], "Opening Safari")
+            job = spawn.call_args.args[2]
+            with patch.object(self.app, "download_cellular_shortcut", return_value="Safari download started") as download:
+                self.assertEqual(job(self.app), "Safari download started")
+                download.assert_called_once()
 
-    def test_import_cellular_shortcut_reports_when_shortcuts_does_not_open(self):
+    def test_safari_download_fallback_serves_the_unchanged_shortcut(self):
+        from unittest.mock import patch
+        path = os.path.join(os.path.dirname(app_mod.__file__), "cellular-renewal.shortcut")
+        with open(path, "rb") as f:
+            expected = f.read()
+        steps, ended = [], []
         app = app_mod.App()
-        app.open_app = lambda url: False
-        with self.assertRaisesRegex(app_mod.TaskError, "Shortcuts did not open"):
-            app.import_cellular_shortcut()
+        app.step = steps.append
+        app.check_cancel = lambda: None
+        def open_safari(url):
+            self.assertTrue(url.endswith("/cellular-renewal.shortcut"))
+            route = urllib.parse.urlsplit(url).path
+            response, body = self.request("GET", route)
+            self.assertEqual((response.status, response.getheader("Content-Type")),
+                             (200, "application/octet-stream"))
+            self.assertEqual(response.getheader("Content-Disposition"),
+                             'attachment; filename="cellular-renewal.shortcut"')
+            self.assertEqual(body, expected)
+            return True
+        app.open_app = open_safari
+        class ImmediateTimer:
+            def __init__(self, delay, callback):
+                self.delay, self.callback = delay, callback
+            def start(self):
+                self.callback()
+        def keep_running(seconds):
+            self.assertEqual(seconds, app_mod.SAFARI_WAIT)
+            return lambda: ended.append(True)
+        with patch.object(app_mod.threading, "Timer", ImmediateTimer):
+            message = app.download_cellular_shortcut(keep_running)
+        self.assertEqual(message, "Downloaded. Open the file and tap Add Shortcut.")
+        self.assertEqual(steps, ["Opening Safari", "Waiting for Safari"])
+        self.assertEqual(ended, [True])
 
     def test_file_chunks(self):
         src = os.path.join(helpers.scratch("web"), "A.ipa")
