@@ -1,12 +1,14 @@
 """Structural checks for the bundled cellular-renewal Shortcut workflow."""
 
 import os
+import hashlib
 import plistlib
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FIXTURE = os.path.join(ROOT, "tests", "fixtures", "cellular-renewal.workflow.shortcut")
 PACKAGED = os.path.join(ROOT, "baristore", "cellular-renewal.shortcut")
+PACKAGED_SHA256 = "2b116f237e83b6b73f87c0c9441154d6d7813f0a6b0cbf96579ecb6345639f4c"
 
 
 class CellularShortcut(unittest.TestCase):
@@ -19,6 +21,8 @@ class CellularShortcut(unittest.TestCase):
     def test_packaged_shortcut_has_signed_file_magic(self):
         with open(PACKAGED, "rb") as f:
             self.assertEqual(f.read(4), b"AEA1")
+        with open(PACKAGED, "rb") as f:
+            self.assertEqual(hashlib.sha256(f.read()).hexdigest(), PACKAGED_SHA256)
 
     def test_starts_once_then_uses_only_quick_extension_commands(self):
         actions = self.actions
@@ -117,6 +121,29 @@ class CellularShortcut(unittest.TestCase):
         identifiers = [a["WFWorkflowActionIdentifier"] for a in self.actions]
         self.assertEqual(identifiers.count("com.liguangming.Shadowrocket.DLWStartTunnelIntent"), 1)
         self.assertEqual(identifiers.count("is.workflow.actions.airplanemode.set"), 2)
+
+    def test_shadowrocket_is_only_in_vpn_branch_and_terminal_branches_stop(self):
+        shadowrocket = "com.liguangming.Shadowrocket.DLWStartTunnelIntent"
+        localdev = "com.jkcoxson.LocalDevVPN.ControlLocalDevVPNIntent"
+        identifiers = [a["WFWorkflowActionIdentifier"] for a in self.actions]
+        self.assertNotIn(localdev, identifiers)
+
+        branches = {}
+        for i, action in enumerate(self.actions):
+            p = action["WFWorkflowActionParameters"]
+            if (action["WFWorkflowActionIdentifier"] == "is.workflow.actions.conditional"
+                    and p.get("WFControlFlowMode") == 0):
+                group = p["GroupingIdentifier"]
+                end = next(j for j in range(i + 1, len(self.actions))
+                           if self.actions[j]["WFWorkflowActionIdentifier"] == "is.workflow.actions.conditional"
+                           and self.actions[j]["WFWorkflowActionParameters"].get("WFControlFlowMode") == 2
+                           and self.actions[j]["WFWorkflowActionParameters"].get("GroupingIdentifier") == group)
+                branches[p["WFConditionalActionString"]] = self.actions[i + 1:end]
+
+        self.assertEqual([a["WFWorkflowActionIdentifier"] for a in branches["VPN_CONNECT"]], [shadowrocket])
+        for status in ("DONE|", "FAILED|"):
+            self.assertEqual([a["WFWorkflowActionIdentifier"] for a in branches[status]],
+                             ["is.workflow.actions.showresult", "is.workflow.actions.exit"])
 
 
 if __name__ == "__main__":

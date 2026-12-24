@@ -68,23 +68,16 @@ packaged `.shortcut` file to Safari from a temporary local address and keeps a-S
 the file iOS presents and tap **Add Shortcut**; iOS still requires the user's confirmation. The button imports a real
 Shortcut file, not a set of manual setup steps.
 
-The packaged file is a corrected copy of the owner's real export; the uploaded original is left untouched. It keeps the
-original **Repeat 70 Times**, Airplane Mode actions, and the Shadowrocket App Intent used by `VPN_CONNECT`. It removes
-the duplicate `baristore` calls from inside state branches and the extra Shadowrocket intent that was incorrectly placed
-in a terminal branch. The remaining Shadowrocket intent does not expose a readable tunnel name, so verify its selected
-tunnel on the iPhone before using the renewal flow. The file is signed for import with Apple's official Shortcuts
-tunnel on the iPhone before using the renewal flow. This copy was signed through HubSign, a third-party service
-maintained by the RoutineHub community; the complete Shortcut file, including its retained Shadowrocket action, was
-sent to that service for signing. The original uploaded export remains unchanged.
+The packaged file is the owner's device-tested export, copied unchanged to `baristore/cellular-renewal.shortcut`. Its
+original upload is preserved. Keep its tested a-Shell action pairing and settings when importing or editing it.
 
 This is a separate, status-driven flow for renewing without Wi-Fi. Keep BariStore's Store page/server open in a-Shell
-while the task runs. The Shortcut starts or attaches to one BariStore worker with the short `Execute Command`
-`baristore refresh --shortcut-start`, then polls with `baristore refresh --shortcut-poll` once per second. Both actions
-use **Open the app: No** (`openWindow=close`), so they run in a-Shell's lightweight extension and never start a
-`Long Command`. The worker stays active in BariStore while each poll command exits; a repeated poll cannot create a
-second refresh or run the same network action repeatedly. The Shortcut keeps the exported Repeat 70 bound and shows a
-resume message if that polling window ends before the task does. Run it again to attach to the existing worker or safely
-resume from the private journal.
+while the task runs. The device-tested Shortcut runs `baristore refresh --shortcut-start` once before the loop with
+a-Shell's **Execute Long Command** action. Inside **Repeat 70 Times**, it runs `baristore refresh --shortcut-poll` once
+per second with the short **Execute Command** action. Preserve this exact pairing: long command outside the loop, short
+poll command inside it. A repeated poll cannot create a second refresh or run the same network action repeatedly. The
+Shortcut shows a resume message if that polling window ends before the task does. Run it again to attach to the existing
+worker or safely resume from the private journal.
 
 Intermediate network/VPN stages continue the loop; success, failure, and manual-action states stop it. Stage checks use
 `contains` because terminal output ends with a newline; `DONE|` and `FAILED|` use prefix checks. The worker independently
