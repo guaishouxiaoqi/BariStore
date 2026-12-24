@@ -63,20 +63,20 @@ again."). Apps signed with a certificate need no refresh and are counted apart.
 
 ## Refresh all over cellular
 
-On BariStore's **Shortcuts** page, open the cellular-renewal card and tap **Import the complete Shortcut**. BariStore
-preloads its packaged `.shortcut` file, then calls iOS's native share sheet from the tap. Choose **Shortcuts** if it is
-offered, review the shortcut, and confirm **Add Shortcut**. iOS does not document or guarantee Shortcuts as a share-sheet
-destination for every runtime, so its availability must be checked on the iPhone.
+On BariStore's **Shortcuts** page, open the cellular-renewal card and tap **Open in Safari**. Safari is the default route:
+it downloads the packaged `.shortcut` file. Open the downloaded file in Shortcuts, review it, and confirm **Add Shortcut**.
+
+The optional **Share the file** button opens iOS's native share sheet. Choose **Shortcuts** there if it is offered, review
+the shortcut, and confirm **Add Shortcut**. iOS does not document or guarantee Shortcuts as a share-sheet destination for
+every runtime, so its availability must be checked on the iPhone.
 
 [Apple documents sharing shortcut files](https://support.apple.com/guide/shortcuts/share-shortcuts-apdf01f8c054/ios) and the
 recipient's Add Shortcut confirmation; [its URL-scheme guide](https://support.apple.com/guide/shortcuts/run-a-shortcut-from-a-url-apd624386f42/ios)
 covers running an existing shortcut, not importing an arbitrary file. The page uses the [Web Share API](https://developer.mozilla.org/en-US/docs/Web/API/Web_Share_API),
 which must be called from a user action and whose file-sharing support depends on the browser runtime.
 
-If Shortcuts is not listed, close the share sheet and tap **Open in Safari** on the same card. This restores the previously
-device-confirmed Safari download route; open the downloaded file in Shortcuts and confirm **Add Shortcut**. Safari remains
-available even when the share sheet opens successfully. If file sharing is unsupported or fails, BariStore also falls
-back to the Safari route automatically; cancelling the share sheet does not open Safari.
+If Shortcuts is not listed, close the share sheet and use the default **Open in Safari** button. If file sharing is
+unsupported or fails, BariStore falls back to Safari automatically; cancelling the share sheet does not open Safari.
 
 The `.shortcut` bytes are served directly from the packaged `baristore/cellular-renewal.shortcut` file. Keep the tested
 a-Shell action pairing and settings when importing or editing it; the original user upload remains separate and unchanged.

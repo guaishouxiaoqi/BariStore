@@ -202,14 +202,29 @@ class Web(unittest.TestCase):
                 "Repeat 70 Times",
                 "The Shortcut waits one second between quick polls. Finish on DONE or FAILED. For NEEDS_APP, answer in BariStore and run the Shortcut again.",
                 "The poll returns quickly; BariStore keeps the renewal worker running.",
-                "Import the complete Shortcut",
-                "Share the Shortcut file. Choose Shortcuts in the share sheet to add it. If Shortcuts is not listed, use Open in Safari to download it.",
+                "Open in Safari", "Share the file",
+                "Safari is the default download. Use Share the file to open the iOS share sheet and choose Shortcuts if it appears.",
                 "The Shortcut file is not available in this build.")
         for code in ("ar", "es", "fr", "ja", "pt", "ru", "tr", "zh", "zh-Hant"):
             with open(os.path.join(os.path.dirname(__file__), "..", "baristore", "lang", code + ".json"),
                       encoding="utf-8") as f:
                 catalog = json.load(f)
             self.assertFalse([key for key in keys if not catalog.get(key)], code)
+
+    def test_cellular_shortcut_uses_safari_by_default_and_keeps_sharing_optional(self):
+        root = os.path.dirname(os.path.dirname(__file__))
+        with open(os.path.join(root, "baristore", "page", "options.js"), encoding="utf-8") as f:
+            options = f.read()
+        with open(os.path.join(root, "baristore", "page", "dialogs.js"), encoding="utf-8") as f:
+            dialogs = f.read()
+        card = options[options.index('card("cellular"'):options.index('card("auto"')]
+        safari = card.index('onclick="downloadCellularShortcut()"')
+        share = card.index('onclick="shareCellularShortcut()"')
+        self.assertLess(safari, share)
+        self.assertIn('class="btn" onclick="downloadCellularShortcut()">${t("Open in Safari")}', card)
+        self.assertIn('class="btn sec" id="cellularShortcutShare"', card)
+        self.assertIn('shareFile(cellularShortcutFile, startCellularShortcutSafariDownload)', options)
+        self.assertIn('if (e?.name === "AbortError") return', dialogs)
 
     def test_the_log_keeps_to_what_changes_something(self):
         said = []
