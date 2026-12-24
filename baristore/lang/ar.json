@@ -161,6 +161,11 @@
  "My Apps": "تطبيقاتي",
  "Updates": "التحديثات",
  "Refresh all": "تجديد الكل",
+ "Refresh all over cellular": "تجديد الكل عبر الشبكة الخلوية",
+ "The Shortcut reads each returned status and changes Airplane Mode. Keep BariStore open in a-Shell.": "يقرأ الاختصار كل حالة مُعادة ويغيّر وضع الطيران. أبقِ BariStore مفتوحًا في a-Shell.",
+ "Safari is the default download. Use Share the file to open the iOS share sheet and choose Shortcuts if it appears.": "ينزّل Safari الاختصار افتراضيًا. استخدم «مشاركة الملف» لفتح قائمة مشاركة iOS، واختر «الاختصارات» إذا ظهر.",
+ "Safari did not request the file. Try again.": "لم يطلب Safari تنزيل الملف. حاول مرة أخرى.",
+ "The Shortcut file is not available in this build.": "ملف الاختصار غير متاح في هذا الإصدار.",
  "Apps you install from BariStore appear here.": "تظهر هنا التطبيقات التي تثبّتها من BariStore.",
  "A free Apple ID keeps them for 7 days: refresh them before that.": "يُبقيها معرف Apple المجاني 7 أيام: جدّدها قبل ذلك.",
  "Refresh them before they expire.": "جدّدها قبل انتهاء صلاحيتها.",
@@ -1158,7 +1163,7 @@
  "Private downloads cannot be shared.": "لا يمكن مشاركة التنزيلات الخاصة.",
  "App resources": "موارد التطبيق",
  "Disconnect provider": "قطع الاتصال بالمزود",
-"Install as a separate app?": "التثبيت كتطبيق منفصل؟",
+ "Install as a separate app?": "التثبيت كتطبيق منفصل؟",
  "Changing the Bundle ID installs a separate app; the current app and its data remain installed.": "يؤدي تغيير Bundle ID إلى تثبيت تطبيق منفصل؛ وسيظل التطبيق الحالي وبياناته مثبتين.",
  "Invalid signing options.": "خيارات التوقيع غير صالحة.",
  "LiveContainer apps are managed separately.": "تتم إدارة تطبيقات LiveContainer بشكل منفصل.",
@@ -1166,5 +1171,9 @@
  "Edit Bundle ID": "تعديل Bundle ID",
  "Only certificate signing uses this value; Apple ID signing ignores it.": "تُستخدم هذه القيمة لتوقيع الشهادة فقط؛ أما التوقيع باستخدام Apple ID فيتجاهلها.",
  "The selected certificate profile must allow this Bundle ID.": "يجب أن يسمح ملف تعريف الشهادة المحدد باستخدام Bundle ID هذا.",
- "Enter a valid Bundle ID, such as com.example.app.": "أدخل Bundle ID صالحًا، مثل com.example.app."
+ "Enter a valid Bundle ID, such as com.example.app.": "أدخل Bundle ID صالحًا، مثل com.example.app.",
+ "Could not update the cellular Shortcut recovery record.": "تعذّر تحديث سجل استعادة اختصار التجديد عبر الشبكة الخلوية.",
+ "Repeat 70 Times": "كرّر 70 مرة",
+ "The Shortcut waits one second between quick polls. Finish on DONE or FAILED. For NEEDS_APP, answer in BariStore and run the Shortcut again.": "ينتظر الاختصار ثانية واحدة بين عمليات التحقق السريعة. أنهِ عند DONE أو FAILED. عند NEEDS_APP، أجب في BariStore ثم شغّل الاختصار مرة أخرى.",
+ "The poll returns quickly; BariStore keeps the renewal worker running.": "تنتهي عملية التحقق سريعًا، بينما يواصل BariStore تشغيل عامل التجديد."
 }

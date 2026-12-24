@@ -1,11 +1,12 @@
 # BariStore Shortcuts (a-Shell, a-Shell mini)
 
 Made once in the **Shortcuts** app with a-Shell's **Execute Command** and **Execute Long Command** actions.
-BariStore shows the same steps in Options › Shortcuts, with each command ready to copy.
+BariStore shows the commands in Options › Shortcuts, ready to copy.
 
 - [BariStore on the Home Screen](#baristore-on-the-home-screen): one tap opens the store.
 - [Add to the Home Screen with a profile](#add-to-the-home-screen-with-a-profile): the same, or JIT, with no Shortcut.
 - [Refresh all](#refresh-all): renews every app, in the background too.
+- [Refresh all over cellular](#refresh-all-over-cellular): a status-driven Shortcut changes Airplane Mode as needed.
 - [Refresh by itself](#refresh-by-itself): an automation runs Refresh all for you.
 - [Open an app with JIT](#open-an-app-with-jit): one tap starts an app with JIT.
 
@@ -59,6 +60,63 @@ again."). Apps signed with a certificate need no refresh and are counted apart.
   again, keeping its data, which takes longer.
 - When Apple asks something only you can answer (a certificate to revoke, an App ID to reuse), the refresh stops
   and says so. Open BariStore and tap **Refresh all** in My Apps.
+
+## Refresh all over cellular
+
+On BariStore's **Shortcuts** page, open the cellular-renewal card and tap **Open in Safari**. Safari is the default route:
+it downloads the packaged `.shortcut` file. Open the downloaded file in Shortcuts, review it, and confirm **Add Shortcut**.
+
+The optional **Share the file** button opens iOS's native share sheet. Choose **Shortcuts** there if it is offered, review
+the shortcut, and confirm **Add Shortcut**. iOS does not document or guarantee Shortcuts as a share-sheet destination for
+every runtime, so its availability must be checked on the iPhone.
+
+[Apple documents sharing shortcut files](https://support.apple.com/guide/shortcuts/share-shortcuts-apdf01f8c054/ios) and the
+recipient's Add Shortcut confirmation; [its URL-scheme guide](https://support.apple.com/guide/shortcuts/run-a-shortcut-from-a-url-apd624386f42/ios)
+covers running an existing shortcut, not importing an arbitrary file. The page uses the [Web Share API](https://developer.mozilla.org/en-US/docs/Web/API/Web_Share_API),
+which must be called from a user action and whose file-sharing support depends on the browser runtime.
+
+If Shortcuts is not listed, close the share sheet and use the default **Open in Safari** button. If file sharing is
+unsupported or fails, BariStore falls back to Safari automatically; cancelling the share sheet does not open Safari.
+
+The `.shortcut` bytes are served directly from the packaged `baristore/cellular-renewal.shortcut` file. Keep the tested
+a-Shell action pairing and settings when importing or editing it; the original user upload remains separate and unchanged.
+
+This is a separate, status-driven flow for renewing without Wi-Fi. Keep BariStore's Store page/server open in a-Shell
+while the task runs. The device-tested Shortcut runs `baristore refresh --shortcut-start` once before the loop with
+a-Shell's **Execute Long Command** action. Inside **Repeat 70 Times**, it runs `baristore refresh --shortcut-poll` once
+per second with the short **Execute Command** action. Preserve this exact pairing: long command outside the loop, short
+poll command inside it. A repeated poll cannot create a second refresh or run the same network action repeatedly. The
+Shortcut shows a resume message if that polling window ends before the task does. Run it again to attach to the existing
+worker or safely resume from the private journal.
+
+Intermediate network/VPN stages continue the loop; success, failure, and manual-action states stop it. Stage checks use
+`contains` because terminal output ends with a newline; `DONE|` and `FAILED|` use prefix checks. The worker independently
+checks whether a requested network state is ready. A poll only acknowledges the matching task and stage; it never waits
+for radio changes or cancels the worker because a short acknowledgement timed out.
+If renewal has finished but the journal still records a required cellular restore, the Shortcut continues to show
+`AIRPLANE_OFF`. After cellular data returns, the next poll clears that restore record and reports the original `DONE|…`
+or `FAILED|…` result instead of remaining in `WORKING`.
+
+| Result | Expected action |
+| --- | --- |
+| `AIRPLANE_ON` / `AIRPLANE_OFF` | Run the corresponding original Airplane Mode action once for that stage, then continue polling. |
+| `VPN_CONNECT` | Run the retained Shadowrocket App Intent once for that stage, then continue polling; verify the selected tunnel on-device. |
+| `NEEDS_APP` | Show a prompt and stop. Open BariStore, answer the pending question, then run the Shortcut again. |
+| `CHECK_NETWORK` | Show a prompt and stop. Restore a known Wi-Fi or cellular state before retrying. |
+| `CHECK_DEVICE` | Show a prompt and stop. Inspect installed apps in BariStore before starting a new refresh. |
+| `DONE|…` / `FAILED|…` | Show the complete returned result and stop. |
+
+The original workflow's Shadowrocket tunnel and Airplane Mode behavior still require an iPhone test. Start with Airplane
+Mode off, cellular data available, and Wi-Fi disconnected. The import button does not silently add the Shortcut or
+remove iOS's confirmation screen.
+
+The server-side worker checks that each requested network transition actually happened before continuing. If a-Shell or
+BariStore is interrupted, the old Python task, Apple session, and stage acknowledgement do not resume. A private journal
+lets a fresh invocation skip apps whose completion was already recorded; it stores phase/status data and SHA-256
+app-identity hashes, not credentials, tokens, IPAs, or runtime objects, and expires after 7 days. If cellular service is
+down after an interrupted run that started on cellular, BariStore returns `AIRPLANE_OFF` first. An interruption during an
+install commit returns `CHECK_DEVICE` rather than replaying the operation. The ordinary `baristore refresh` flow remains
+unchanged and still needs Wi-Fi with the loopback VPN; persistence does not make iOS run BariStore fully unattended.
 
 ### Optional progress and Wi-Fi wait
 

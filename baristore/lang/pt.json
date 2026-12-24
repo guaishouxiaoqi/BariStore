@@ -161,6 +161,11 @@
  "My Apps": "Meus Apps",
  "Updates": "Atualizações",
  "Refresh all": "Renovar todos",
+ "Refresh all over cellular": "Renovar todos pela rede móvel",
+ "The Shortcut reads each returned status and changes Airplane Mode. Keep BariStore open in a-Shell.": "O Atalho lê cada status recebido e altera o Modo Avião. Mantenha o BariStore aberto no a-Shell.",
+ "Safari is the default download. Use Share the file to open the iOS share sheet and choose Shortcuts if it appears.": "O Safari baixa o Atalho por padrão. Use Compartilhar o arquivo para abrir a folha de compartilhamento do iOS e escolha Atalhos se aparecer.",
+ "Safari did not request the file. Try again.": "O Safari não solicitou o arquivo. Tente novamente.",
+ "The Shortcut file is not available in this build.": "O arquivo do Atalho não está disponível nesta versão.",
  "Apps you install from BariStore appear here.": "Os apps que você instala pelo BariStore aparecem aqui.",
  "A free Apple ID keeps them for 7 days: refresh them before that.": "Um ID Apple gratuito os mantém por 7 dias: renove-os antes disso.",
  "Refresh them before they expire.": "Renove-os antes que expirem.",
@@ -1114,7 +1119,7 @@
  "Private downloads cannot be shared.": "Não é possível compartilhar downloads privados.",
  "App resources": "Recursos do app",
  "Disconnect provider": "Desconectar provedor",
-"Install as a separate app?": "Instalar como um app separado?",
+ "Install as a separate app?": "Instalar como um app separado?",
  "Changing the Bundle ID installs a separate app; the current app and its data remain installed.": "Ao alterar o Bundle ID, um app separado será instalado; o app atual e seus dados permanecerão instalados.",
  "Invalid signing options.": "Opções de assinatura inválidas.",
  "LiveContainer apps are managed separately.": "Os apps do LiveContainer são gerenciados separadamente.",
@@ -1122,5 +1127,9 @@
  "Edit Bundle ID": "Editar Bundle ID",
  "Only certificate signing uses this value; Apple ID signing ignores it.": "Este valor é usado apenas na assinatura com certificado; a assinatura com Apple ID o ignora.",
  "The selected certificate profile must allow this Bundle ID.": "O perfil de certificado selecionado precisa permitir este Bundle ID.",
- "Enter a valid Bundle ID, such as com.example.app.": "Digite um Bundle ID válido, como com.example.app."
+ "Enter a valid Bundle ID, such as com.example.app.": "Digite um Bundle ID válido, como com.example.app.",
+ "Could not update the cellular Shortcut recovery record.": "Não foi possível atualizar o registro de recuperação do Atalho de renovação por dados móveis.",
+ "Repeat 70 Times": "Repetir 70 vezes",
+ "The Shortcut waits one second between quick polls. Finish on DONE or FAILED. For NEEDS_APP, answer in BariStore and run the Shortcut again.": "O Atalho aguarda um segundo entre verificações rápidas. Termine em DONE ou FAILED. Para NEEDS_APP, responda no BariStore e execute o Atalho novamente.",
+ "The poll returns quickly; BariStore keeps the renewal worker running.": "A verificação termina rapidamente; o BariStore mantém o processo de renovação em execução."
 }

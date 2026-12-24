@@ -65,8 +65,9 @@ class Share:
     lock = threading.Lock()
     port = 0
 
-    def __init__(self, path, kind="application/octet-stream"):
+    def __init__(self, path, kind="application/octet-stream", attachment=False):
         self.path, self.size, self.kind = path, os.path.getsize(path), kind
+        self.attachment = attachment
         self.id = os.urandom(16).hex()
         self.name = os.path.basename(path)
         self.bytes, self.whole = 0, False
@@ -364,6 +365,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_response(200)
             self.send_header("Content-Type", share.kind)
             self.send_header("Content-Length", str(share.size))
+            if share.attachment:
+                self.send_header("Content-Disposition", 'attachment; filename="%s"' % share.name)
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
             done = 0
@@ -616,7 +619,8 @@ QUIET = frozenset((
     "ipa_info", "check_self_update", "check_updates", "lc_apps", "certificates", "kept_certificates", "switch_files",
     "catalog_refresh", "copy", "dismiss", "wait_check", "link_done", "open_link", "open_shortcuts", "clashmi_profile",
     "pair", "login", "reauthenticate", "sources_import", "install", "install_local", "ipa_fetch", "lc_install", "lc_install_local",
-    "sign_again", "refresh", "refresh_all", "delete", "jit", "add_home", "update_app", "update_all", "update", "place_pairing",
+    "shortcut_resume",
+    "sign_again", "refresh", "refresh_all", "delete", "jit", "add_home", "import_cellular_shortcut", "update_app", "update_all", "update", "place_pairing",
     "revoke_certificate", "export_certificate", "import_certificate", "lc_certificate",
     "extended_virtual_addressing_profile"))
 BUSY = "BariStore is busy with another task: try again once it ends."
@@ -715,6 +719,8 @@ def action(app, r, web):
         if name == "wait_check":
             app.wait_check()
             return ok()
+        if name == "shortcut_resume":
+            return ok(app.shortcut_resume(_s(r, "task_id"), _int(r, "stage_id")))
         if name == "dismiss":
             app.dismiss_task()
             return ok()
@@ -967,6 +973,14 @@ def action(app, r, web):
             return ok("Copied." if ashell.copy(_s(r, "text")) else "")
         if name == "open_shortcuts":
             return ok("opened" if app.open_app("shortcuts://") else "")
+        if name == "cellular_shortcut_file":
+            try:
+                return {"ok": True, "file": app.cellular_shortcut_file()}
+            except TaskError as e:
+                return {"ok": False, "message": str(e)}
+        if name == "download_cellular_shortcut":
+            return started("Opening Safari", lambda a: a.download_cellular_shortcut(web.bridge.keep_running),
+                           retry=False, renew=False)
         if name == "clashmi_profile":
             # Clash Mi's own link for a profile (its SchemeHandler's install-config): it opens its Add Profile with ours.
             link = "clashmi://install-config?" + urllib.parse.urlencode({"url": LOOPBACK_PROFILE, "name": "BariStore"})

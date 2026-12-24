@@ -161,6 +161,11 @@
  "My Apps": "Мои приложения",
  "Updates": "Обновления",
  "Refresh all": "Продлить все",
+ "Refresh all over cellular": "Продлить все через сотовую сеть",
+ "The Shortcut reads each returned status and changes Airplane Mode. Keep BariStore open in a-Shell.": "Команда читает каждый полученный статус и переключает авиарежим. Не закрывайте BariStore в a-Shell.",
+ "Safari is the default download. Use Share the file to open the iOS share sheet and choose Shortcuts if it appears.": "По умолчанию Safari загружает команду. Нажмите «Поделиться файлом», чтобы открыть меню iOS, и выберите «Команды», если они появятся.",
+ "Safari did not request the file. Try again.": "Safari не запросил файл. Попробуйте ещё раз.",
+ "The Shortcut file is not available in this build.": "Файл команды недоступен в этой сборке.",
  "Apps you install from BariStore appear here.": "Здесь появятся приложения, установленные из BariStore.",
  "A free Apple ID keeps them for 7 days: refresh them before that.": "С бесплатным Apple ID они работают 7 дней: продлевайте их раньше.",
  "Refresh them before they expire.": "Продлевайте их до истечения срока.",
@@ -1156,7 +1161,7 @@
  "Private downloads cannot be shared.": "Нельзя делиться частными загрузками.",
  "App resources": "Ресурсы приложения",
  "Disconnect provider": "Отключить поставщика",
-"Install as a separate app?": "Установить как отдельное приложение?",
+ "Install as a separate app?": "Установить как отдельное приложение?",
  "Changing the Bundle ID installs a separate app; the current app and its data remain installed.": "Изменение Bundle ID установит отдельное приложение; текущее приложение и его данные останутся установленными.",
  "Invalid signing options.": "Недопустимые параметры подписи.",
  "LiveContainer apps are managed separately.": "Приложения LiveContainer управляются отдельно.",
@@ -1164,5 +1169,9 @@
  "Edit Bundle ID": "Изменить Bundle ID",
  "Only certificate signing uses this value; Apple ID signing ignores it.": "Это значение используется только при подписи сертификатом; при подписи с Apple ID оно игнорируется.",
  "The selected certificate profile must allow this Bundle ID.": "Выбранный профиль сертификата должен разрешать этот Bundle ID.",
- "Enter a valid Bundle ID, such as com.example.app.": "Введите корректный Bundle ID, например com.example.app."
+ "Enter a valid Bundle ID, such as com.example.app.": "Введите корректный Bundle ID, например com.example.app.",
+ "Could not update the cellular Shortcut recovery record.": "Не удалось обновить запись восстановления команды обновления через сотовую сеть.",
+ "Repeat 70 Times": "Повторить 70 раз",
+ "The Shortcut waits one second between quick polls. Finish on DONE or FAILED. For NEEDS_APP, answer in BariStore and run the Shortcut again.": "Команда быстрого доступа делает паузу в одну секунду между быстрыми проверками. Завершите на DONE или FAILED. При NEEDS_APP ответьте в BariStore и запустите команду снова.",
+ "The poll returns quickly; BariStore keeps the renewal worker running.": "Проверка быстро завершается, а BariStore продолжает выполнение процесса продления."
 }

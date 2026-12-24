@@ -161,6 +161,11 @@
  "My Apps": "我的 App",
  "Updates": "更新",
  "Refresh all": "全部重新整理",
+ "Refresh all over cellular": "透過行動網路全部重新整理",
+ "The Shortcut reads each returned status and changes Airplane Mode. Keep BariStore open in a-Shell.": "捷徑會讀取每個回傳狀態並切換飛航模式。請讓 BariStore 保持在 a-Shell 中開啟。",
+ "Safari is the default download. Use Share the file to open the iOS share sheet and choose Shortcuts if it appears.": "預設透過 Safari 下載捷徑。也可點選「共享檔案」開啟 iOS 分享表單；若出現「捷徑」，可選擇它。",
+ "Safari did not request the file. Try again.": "Safari 未有請求下載檔案，請重試。",
+ "The Shortcut file is not available in this build.": "此版本沒有提供捷徑檔案。",
  "Apps you install from BariStore appear here.": "你從 BariStore 安裝的 App 會顯示在這裡。",
  "A free Apple ID keeps them for 7 days: refresh them before that.": "免費 Apple ID 只能讓它們保留 7 天：請在此之前重新整理。",
  "Refresh them before they expire.": "請在過期前重新整理它們。",
@@ -1051,7 +1056,7 @@
  "Private downloads cannot be shared.": "無法分享私人下載。",
  "App resources": "App 資源",
  "Disconnect provider": "中斷供應商連線",
-"Install as a separate app?": "要安裝為另一個 App 嗎？",
+ "Install as a separate app?": "要安裝為另一個 App 嗎？",
  "Changing the Bundle ID installs a separate app; the current app and its data remain installed.": "變更 Bundle ID 會安裝成另一個 App；目前的 App 和其資料仍會保留。",
  "Invalid signing options.": "簽署選項無效。",
  "LiveContainer apps are managed separately.": "LiveContainer App 會分開管理。",
@@ -1059,5 +1064,9 @@
  "Edit Bundle ID": "編輯 Bundle ID",
  "Only certificate signing uses this value; Apple ID signing ignores it.": "此值僅用於憑證簽署；Apple ID 簽署會忽略它。",
  "The selected certificate profile must allow this Bundle ID.": "所選憑證描述檔必須允許使用此 Bundle ID。",
- "Enter a valid Bundle ID, such as com.example.app.": "請輸入有效的 Bundle ID，例如 com.example.app。"
+ "Enter a valid Bundle ID, such as com.example.app.": "請輸入有效的 Bundle ID，例如 com.example.app。",
+ "Could not update the cellular Shortcut recovery record.": "無法更新行動網路續簽捷徑的復原記錄。",
+ "Repeat 70 Times": "重複 70 次",
+ "The Shortcut waits one second between quick polls. Finish on DONE or FAILED. For NEEDS_APP, answer in BariStore and run the Shortcut again.": "捷徑每秒進行一次快速輪詢。收到 DONE 或 FAILED 後結束。收到 NEEDS_APP 時，請在 BariStore 回答，再重新執行捷徑。",
+ "The poll returns quickly; BariStore keeps the renewal worker running.": "輪詢命令會迅速結束；BariStore 會繼續執行續簽工作程序。"
 }

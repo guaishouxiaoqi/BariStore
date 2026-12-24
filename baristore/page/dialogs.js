@@ -455,18 +455,26 @@ function retry() {
   act("dismiss").then(() => actShown(r.action, r)).then((j) => { if (kind && !j.ok) stopPip(); });
 }
 /** The share sheet for a file from BariStore (Save to Files, AirDrop, another app). Called straight from a tap: iOS
- *  shows the sheet only during one. Without one (a-Shell's web view may give none, and takes no downloads),
- *  BariStore saves the file where the Files app shows it. */
-function shareFile(f) {
+ *  shows the sheet only during one. A caller may provide a fallback for unavailable or failed sharing; cancellation
+ *  is intentional and does not trigger it. Without a fallback, BariStore saves the file in Files. */
+function shareFile(f, fallback) {
   const save = async () => { const r = await act("save_export", { name: f.name, base64: f.base64 }); toast(r.message, !r.ok); };
+  const failed = (e) => { if (e?.name === "AbortError") return; if (fallback) fallback(e); else save(); };
   let file = null;
   try {
     const bytes = Uint8Array.from(atob(f.base64), (c) => c.charCodeAt(0));
     file = new File([bytes], f.name, { type: f.type || "application/octet-stream" });
   } catch (e) {}
-  if (file && navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
-    navigator.share({ files: [file] }).catch((e) => { if (e.name !== "AbortError") save(); });
-    return;
+  try {
+    if (file && navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
+      Promise.resolve(navigator.share({ files: [file] })).catch(failed);
+      return true;
+    }
+  } catch (e) {
+    failed(e);
+    return false;
   }
+  if (fallback) { fallback(); return false; }
   save();
+  return false;
 }

@@ -161,6 +161,11 @@
  "My Apps": "マイApp",
  "Updates": "アップデート",
  "Refresh all": "すべて更新",
+ "Refresh all over cellular": "モバイル通信ですべて更新",
+ "The Shortcut reads each returned status and changes Airplane Mode. Keep BariStore open in a-Shell.": "ショートカットは返された状態を読み取り、機内モードを切り替えます。a-ShellでBariStoreを開いたままにしてください。",
+ "Safari is the default download. Use Share the file to open the iOS share sheet and choose Shortcuts if it appears.": "デフォルトではSafariでショートカットをダウンロードします。「ファイルを共有」を使うとiOSの共有シートが開き、表示されていれば「ショートカット」を選べます。",
+ "Safari did not request the file. Try again.": "Safariからファイルのリクエストがありませんでした。もう一度お試しください。",
+ "The Shortcut file is not available in this build.": "このビルドではショートカットファイルを利用できません。",
  "Apps you install from BariStore appear here.": "BariStoreからインストールしたAppがここに表示されます。",
  "A free Apple ID keeps them for 7 days: refresh them before that.": "無料のApple IDではAppは7日間有効です：それまでに更新してください。",
  "Refresh them before they expire.": "期限が切れる前に更新してください。",
@@ -1051,7 +1056,7 @@
  "Private downloads cannot be shared.": "非公開のダウンロードは共有できません。",
  "App resources": "アプリのリソース",
  "Disconnect provider": "提供元との連携を解除",
-"Install as a separate app?": "別のアプリとしてインストールしますか？",
+ "Install as a separate app?": "別のアプリとしてインストールしますか？",
  "Changing the Bundle ID installs a separate app; the current app and its data remain installed.": "Bundle IDを変更すると別のアプリとしてインストールされ、現在のアプリとそのデータはそのまま残ります。",
  "Invalid signing options.": "署名オプションが無効です。",
  "LiveContainer apps are managed separately.": "LiveContainer のアプリは別途管理されます。",
@@ -1059,5 +1064,9 @@
  "Edit Bundle ID": "Bundle IDを編集",
  "Only certificate signing uses this value; Apple ID signing ignores it.": "この値を使うのは証明書での署名のみです。Apple IDでの署名では無視されます。",
  "The selected certificate profile must allow this Bundle ID.": "選択した証明書プロファイルで、このBundle IDが許可されている必要があります。",
- "Enter a valid Bundle ID, such as com.example.app.": "com.example.appのような有効なBundle IDを入力してください。"
+ "Enter a valid Bundle ID, such as com.example.app.": "com.example.appのような有効なBundle IDを入力してください。",
+ "Could not update the cellular Shortcut recovery record.": "モバイル通信での更新ショートカットの復旧記録を更新できませんでした。",
+ "Repeat 70 Times": "70回繰り返す",
+ "The Shortcut waits one second between quick polls. Finish on DONE or FAILED. For NEEDS_APP, answer in BariStore and run the Shortcut again.": "ショートカットは1秒間隔で簡易確認を行います。DONEまたはFAILEDで終了します。NEEDS_APPの場合はBariStoreで回答し、ショートカットを再実行してください。",
+ "The poll returns quickly; BariStore keeps the renewal worker running.": "確認コマンドはすぐに終了し、BariStoreが更新処理を継続します。"
 }
