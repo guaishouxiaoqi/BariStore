@@ -137,14 +137,14 @@ class Install(unittest.TestCase):
             self.assertEqual(f.read(), script)
         r = subprocess.run(["sh", "-c", script], capture_output=True, env=self.env(TERM_PROGRAM="rootshell"),
                            cwd=self.docs, timeout=60)
-        self.assertIn("curl -fsSL https://raw.githubusercontent.com/guaishouxiaoqi/BariStore/fork1.6.3/install.sh | sh",
+        self.assertIn("curl -fsSL https://guaishouxiaoqi.github.io/BariStore/install.sh | sh",
                       r.stdout.decode())
         self.assertEqual(os.listdir(self.docs), [])
 
     def test_install_and_updater_target_stable_branch(self):
-        install_url = "https://raw.githubusercontent.com/guaishouxiaoqi/BariStore/fork1.6.3/install.sh"
+        install_url = "https://guaishouxiaoqi.github.io/BariStore/install.sh"
         tarball_url = "https://codeload.github.com/guaishouxiaoqi/BariStore/tar.gz/refs/heads/fork1.6.3"
-        self.assertEqual(version_now(), "1.6.16")
+        self.assertEqual(version_now(), "1.6.17")
         for rel in ("install.sh", "docs/install.sh"):
             with open(os.path.join(ROOT, rel), encoding="utf-8") as f:
                 script = f.read()
@@ -171,8 +171,9 @@ class Install(unittest.TestCase):
                 self.assertIn(install_url, f.read(), rel)
         with open(os.path.join(ROOT, "docs/index.html"), encoding="utf-8") as f:
             page = f.read()
-        self.assertIn("https://raw.githubusercontent.com/<wbr>guaishouxiaoqi/<wbr>BariStore/<wbr>fork1.6.3/<wbr>install.sh", page)
-        self.assertIn("https%3A%2F%2Fraw.githubusercontent.com%2Fguaishouxiaoqi%2FBariStore%2Ffork1.6.3%2Finstall.sh", page)
+        self.assertIn("https://guaishouxiaoqi.github.io/<wbr>BariStore/<wbr>install.sh", page)
+        self.assertIn("https%3A%2F%2Fguaishouxiaoqi.github.io%2FBariStore%2Finstall.sh", page)
+        self.assertNotIn("raw.githubusercontent.com/guaishouxiaoqi/BariStore/fork1.6.3/install.sh", page)
         self.assertNotIn("barismd.github.io/BariStore/install.sh", page)
 
     def test_failed_download_keeps_the_install(self):

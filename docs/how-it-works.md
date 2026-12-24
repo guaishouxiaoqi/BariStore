@@ -46,10 +46,10 @@ reads and sizes the icon you choose with `png.py` (its own PNG code). It names t
 ## Install and start
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/guaishouxiaoqi/BariStore/fork1.6.3/install.sh | sh
+curl -fsSL https://guaishouxiaoqi.github.io/BariStore/install.sh | sh
 ```
 
-`docs/install.sh` downloads this fork's `fork1.6.3` tarball and puts the `baristore` package in
+The Pages URL serves `docs/install.sh`, which downloads this fork's `fork1.6.3` tarball and puts the `baristore` package in
 `~/Documents/.baristore/app` (in one move: a failed download leaves the installed one as it was) and the
 `baristore` command in `~/Documents/bin`, where a-Shell looks for commands; a file there that starts with
 `#!/usr/bin/env python3` runs through Python. Then `baristore` opens the store. Outside a-Shell (Open Minis's and

@@ -48,7 +48,7 @@ On an iPhone or iPad with iOS 27 or newer:
 3. Paste this line into a-Shell:
 
    ```sh
-   curl -fsSL https://raw.githubusercontent.com/guaishouxiaoqi/BariStore/fork1.6.3/install.sh | sh
+   curl -fsSL https://guaishouxiaoqi.github.io/BariStore/install.sh | sh
    ```
 
 4. Type `baristore`. The store opens and guides you through the rest.
