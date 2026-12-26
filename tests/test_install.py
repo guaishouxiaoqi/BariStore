@@ -144,7 +144,7 @@ class Install(unittest.TestCase):
     def test_install_and_updater_target_stable_branch(self):
         install_url = "https://guaishouxiaoqi.github.io/BariStore/install.sh"
         tarball_url = "https://codeload.github.com/guaishouxiaoqi/BariStore/tar.gz/refs/heads/fork1.6.3"
-        self.assertEqual(version_now(), "1.6.17")
+        self.assertEqual(version_now(), "1.6.18")
         for rel in ("install.sh", "docs/install.sh"):
             with open(os.path.join(ROOT, rel), encoding="utf-8") as f:
                 script = f.read()
