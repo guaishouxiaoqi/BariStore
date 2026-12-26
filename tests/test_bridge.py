@@ -228,11 +228,12 @@ class OwnWebView(Made):
     kinds = ("WKWebView",)
 
     def __init__(self, runtime):
-        super().__init__(runtime, loaded=None, reloads=0, blanked=0)
+        super().__init__(runtime, loaded=None, loads=0, reloads=0, blanked=0, window=True)
         anchored(self)
 
     def loadRequest_(self, request):
         self.loaded = request.url.text
+        self.loads += 1
 
     def reload(self):
         self.reloads += 1
@@ -306,6 +307,7 @@ class FakeRuntime:
             "NSPredicate": Obj(predicateWithFormat_=lambda f: Predicate(f.value)),
             "NSNotificationCenter": Obj(defaultCenter=lambda: self.center),
             "UIDevice": Obj(currentDevice=lambda: Obj(model=lambda: Text(self.model))),
+            "NSObject": Obj(alloc=lambda: Obj(init=lambda: Obj())),
         }
         self.model = "iPhone"
 
@@ -313,6 +315,20 @@ class FakeRuntime:
         if name not in self.classes:
             raise Missing("no class %s" % name)
         return self.classes[name]
+
+    def allocate_class(self, name, superclass):
+        delegate = Obj()
+        delegate.init = lambda: delegate
+        return Obj(alloc=lambda: delegate)
+
+    def add_method(self, cls, name, callback):
+        return True
+
+    def register_class(self, cls):
+        pass
+
+    def set_class(self, obj, cls):
+        return True
 
     def send(self, obj, name, *args, restype=None, argtypes=()):
         return getattr(obj, name.replace(":", "_"))(*args)
@@ -687,6 +703,18 @@ class BridgeTest(unittest.TestCase):
         self.rt.stuck = True
         self.assertIsNone(self.b.shown())
 
+    def test_the_icon_tap_reloads_the_browsers_it_holds(self):
+        self.assertFalse(self.b.show())                 # nothing held yet
+        self.assertTrue(self.b.start(URL))
+        self.assertTrue(self.b.show())
+        self.assertEqual(self.wv.reloads, 1)
+        self.assertTrue(self.b.show())                  # tapped again: loaded again, nothing more
+        self.assertEqual(self.wv.reloads, 2)
+        self.assertFalse(Bridge(None).show())           # off a device: nothing
+        self.rt.stuck = True
+        self.assertFalse(self.b.show())                 # a main thread that does not answer: logged, left as it is
+        self.assertEqual(self.wv.reloads, 2)
+
     def test_off_a_device(self):
         b = Bridge.make()
         self.assertIsNone(b.rt)
@@ -797,7 +825,10 @@ class OwnViewTest(unittest.TestCase):
         self.b.stop(keep=True)
         self.assertEqual((self.rt.events, vc.dismissed), (["present"], False))
         given = self.b.hand_over()
-        self.assertEqual(set(given), {"vc", "wv", "window", "close"})
+        self.assertEqual(set(given), {"vc", "wv", "window", "delegate", "close"})
+        self.assertIsNotNone(given["delegate"])
+        wv = vc.contents.subviews[0]
+        self.assertIs(wv.sent["setNavigationDelegate_"], given["delegate"])   # the delegate stays on the view
         self.assertIsNone(self.b.own)
         self.assertIsNone(self.b.hand_over())
         saved = bridge.ashell.is_ashell, bridge.Runtime
@@ -805,11 +836,13 @@ class OwnViewTest(unittest.TestCase):
         self.addCleanup(lambda: (setattr(bridge.ashell, "is_ashell", saved[0]), setattr(bridge, "Runtime", saved[1])))
         again = Bridge.make(own=given)
         self.assertEqual((again.own.vc, again.own.window, again.state()["on"]), (vc, "w1", True))
+        self.assertIs(again.own.delegate, given["delegate"])
         self.assertEqual(self.rt.events, ["present"])           # nothing closed or retained again
         self.assertEqual([m.retained for m in self.rt.made], [1, 1])
         again.stop()
         self.assertEqual(self.rt.events, ["present", "post hideWebView", "dismiss"])
         self.assertEqual([m.retained for m in self.rt.made], [0, 0])
+        self.assertIsNone(wv.sent["setNavigationDelegate_"])    # cleared as the view is let go
         # A build that does not start closes what it was handed with its own `close`.
         self.assertTrue(self.b.present(URL, "w1", "system"))
         self.b.stop(keep=True)
@@ -902,9 +935,53 @@ class OwnViewTest(unittest.TestCase):
         b = Bridge(None)
         self.assertFalse(b.present(URL, "w1", "system"))
         self.assertIsNone(b.hand_over())
+        self.assertFalse(b.show())
+
+    def test_the_icon_tap_loads_the_own_view_by_its_address(self):
+        # The Home Screen icon while BariStore runs: a fresh load of the page's address, not a reload alone
+        # (a web process iOS ended leaves nothing to reload), and again while healthy only reloads the page.
+        self.assertTrue(self.b.present(URL, "w1", "system"))
+        wv = self.own().contents.subviews[0]
+        self.assertEqual((wv.loads, wv.loaded), (1, URL))
+        self.assertTrue(self.b.show())
+        self.assertEqual((wv.loads, wv.loaded), (2, URL))
+        self.assertTrue(self.b.show())
+        self.assertEqual(wv.loads, 3)
+        self.rt.stuck = True
+        self.assertFalse(self.b.show())
+        self.assertEqual(wv.loads, 3)
+
+    def test_the_web_process_ending_loads_the_page_again(self):
+        self.assertTrue(self.b.present(URL, "w1", "system"))
+        wv = self.own().contents.subviews[0]
+        self.assertIs(wv.sent["setNavigationDelegate_"], self.b.own.delegate)
+        self.assertIsNotNone(self.b.own.delegate)
+        wv.loaded, wv.loads = None, 0
+        self.b._web_ended(wv)                           # webViewWebContentProcessDidTerminate:, off the main thread
+        self.assertEqual((wv.loads, wv.loaded), (1, URL))
+        self.b._web_ended(WebView(URL))                 # another web view: left alone
+        self.assertEqual(wv.loads, 1)
+        self.b.stop()
+        self.b._web_ended(wv)                           # no own view held any more
+        self.assertEqual(wv.loads, 1)
+
+    def test_shown_asks_the_own_views_window(self):
+        self.assertTrue(self.b.present(URL, "w1", "system"))
+        wv = self.own().contents.subviews[0]
+        self.assertTrue(self.b.shown())                 # in its window
+        wv.window = False                               # the terminal (or another app) in front: not shown
+        self.assertFalse(self.b.shown())
+        wv.window = True
+        self.assertTrue(self.b.shown())
+
+    def test_off_a_device_nothing_of_it(self):
+        b = Bridge(None)
+        self.assertFalse(b.present(URL, "w1", "system"))
         self.assertFalse(b.own_shows("w1"))
         b.look("dark")
         b.load(URL)
+        self.assertIsNone(b.hand_over())
+        self.assertFalse(b.show())
 
 
 class MainThreadTest(unittest.TestCase):

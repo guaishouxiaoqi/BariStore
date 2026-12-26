@@ -46,6 +46,11 @@ a second late). Read in holzschu/a-shell (master, 2026-12-15) and WebKit:
   terminal back, and handed over to the next build at an update (`hand_over`).
   a-Shell's browser, its navigator bar hidden, is the fallback only where the
   own view cannot be presented (no runtime, a step that fails).
+* The own view's web process, when iOS ends it while a-Shell is away, leaves that view
+  black: a Home Screen icon (`baristore`, `links.from_url`'s "show") reloads it then
+  (`show`), its navigation delegate (`BariStoreWebViewDelegate`, made with the runtime's
+  class calls, kept for good) reloads it on `webViewWebContentProcessDidTerminate:`, and
+  `shown()` asks its window for the own web view instead of assuming it is there.
 
 Public calls but one (_clear, looked for first): the Objective-C runtime (objc_getClass, sel_registerName,
 objc_msgSend, class_getInstanceVariable, object_getIvar, class_getInstanceMethod, method_getImplementation,
@@ -77,6 +82,7 @@ NAV_AGAIN = 6           # how many times the navigator bar is hidden again (Swif
 _id, _sel, _bool, _long, _ulong = (ctypes.c_void_p, ctypes.c_void_p, ctypes.c_bool, ctypes.c_long,
                                     ctypes.c_ulong)
 _imp = ctypes.CFUNCTYPE(None, _id, _id, _id, _id)      # scene:openURLContexts: (self, _cmd, scene, contexts)
+_webimp = ctypes.CFUNCTYPE(None, _id, _id, _id)  # webViewWebContentProcessDidTerminate: (self, _cmd, webView)
 # The callbacks made, for good: a call may be running on the main thread as one is put back. Kept on ctypes, which
 # outlives an update's restart (launcher.py lets BariStore's own modules go).
 _kept = vars(ctypes).setdefault("_baristore_imps", [])
@@ -191,6 +197,37 @@ class Runtime:
     def imp_caller(self, address):
         """The implementation at `address`, to call as (self, _cmd, scene, contexts)."""
         return _imp(address)
+
+    def allocate_class(self, name, superclass):
+        """A runtime-made class (objc_allocateClassPair), or None where the runtime has no such call."""
+        fn = getattr(self.objc, "objc_allocateClassPair", None)
+        if fn is None:
+            return None
+        fn.restype, fn.argtypes = _id, [_id, ctypes.c_char_p, ctypes.c_size_t]
+        return fn(superclass, name.encode(), 0)
+
+    def add_method(self, cls, name, callback):
+        """`callback` as `cls`'s implementation of `name` (class_addMethod, void(self, _cmd, arg))."""
+        fn = getattr(self.objc, "class_addMethod", None)
+        if fn is None:
+            return False
+        fn.restype, fn.argtypes = _bool, [_id, _sel, ctypes.c_void_p, ctypes.c_char_p]
+        # "v@:@" void(self, _cmd, one object argument), as the delegate selector is typed.
+        return bool(fn(cls, self.sel(name), ctypes.cast(callback, ctypes.c_void_p).value, b"v@@:"))
+
+    def register_class(self, cls):
+        fn = getattr(self.objc, "objc_registerClassPair", None)
+        if fn is not None:
+            fn.restype, fn.argtypes = None, [_id]
+            fn(cls)
+
+    def set_class(self, obj, cls):
+        """`obj` reclassed as `cls` (object_setClass); whether it took."""
+        fn = getattr(self.objc, "object_setClass", None)
+        if fn is None:
+            return False
+        fn.restype, fn.argtypes = _id, [_id, _id]
+        return fn(obj, cls) == cls
 
     def on_main(self, obj, name, args=(), ret=None):
         """[obj name args…] on the main thread, its answer when `ret` (a
@@ -343,10 +380,11 @@ class View:
 
 class Own:
     """BariStore's own view (1.5.1): the view controller that is presented, its web view (both retained
-    while kept) and the window it is in (its scene session's identifier)."""
+    while kept) and the window it is in (its scene session's identifier). `delegate` is the navigation
+    delegate set on the web view (kept, so it outlives a handover), or None."""
 
-    def __init__(self, vc, wv, window):
-        self.vc, self.wv, self.window = vc, wv, window
+    def __init__(self, vc, wv, window, delegate=None):
+        self.vc, self.wv, self.window, self.delegate = vc, wv, window, delegate
 
 
 class Bridge:
@@ -378,7 +416,8 @@ class Bridge:
                 own["close"]()
             return cls(None)
         if own:
-            bridge.own, bridge.on = Own(own["vc"], own["wv"], own["window"]), True
+            bridge.own, bridge.on = Own(own["vc"], own["wv"], own["window"], own.get("delegate")), True
+            vars(ctypes)["_baristore_current_bridge"] = bridge
         return bridge
 
     def state(self):
@@ -553,16 +592,15 @@ class Bridge:
     def shown(self):
         """Whether a web view that shows the page is in a window now (not
         a-Shell's terminal in front of it); None when that cannot be told."""
-        if self.own is not None:
-            return True
         if not self.on:
             return False
         with self.lock:
             try:
                 with self.rt.pool():
                     there = self._predicate("window != nil")
-                    return any(self.rt.on_main(there, "evaluateWithObject:", [(_id, v.web_view)], ret=_bool)
-                               for v in self.views)
+                    views = ([self.own.wv] if self.own else []) + [v.web_view for v in self.views]
+                    return any(self.rt.on_main(there, "evaluateWithObject:", [(_id, wv)], ret=_bool)
+                               for wv in views)
             except Exception as e:
                 log("bridge: could not tell whether the page is shown (%s)" % e)
                 return None
@@ -663,17 +701,18 @@ class Bridge:
             return False
         with self.lock:
             try:
-                vc, wv, where = self.rt.main(lambda: self._present(url, window, theme),
+                delegate = self._own_delegate()
+                vc, wv, where = self.rt.main(lambda: self._present(url, window, theme, delegate),
                                              late=lambda made: self._dismiss(*made[:2], False))
             except Exception as e:
                 log("bridge: no own view (%s): a-Shell's browser" % e)
                 return False
-            self.own, self.on, self.page_url = Own(vc, wv, where), True, url
+            self.own, self.on, self.page_url = Own(vc, wv, where, delegate), True, url
             self._blank()
         log("bridge: the page in BariStore's own view")
         return True
 
-    def _present(self, url, window, theme):
+    def _present(self, url, window, theme, delegate=None):
         """On the main thread (`Runtime.main`, so no lock here): a web view in a view controller, presented over
         the root one of the window. (the view controller, the web view, the window's identifier), each retained."""
         rt = self.rt
@@ -689,8 +728,8 @@ class Bridge:
                 (c for c in scenes if rt.send(c, "activationState", restype=_long) == 0), None)
         if scene is None:
             raise Missing("no window")
-        delegate = rt.send(scene, "delegate")
-        top = rt.send(delegate, "window") if rt.responds(delegate, "window") else None
+        host = rt.send(scene, "delegate")
+        top = rt.send(host, "window") if rt.responds(host, "window") else None
         root = rt.send(top, "rootViewController") if top else None
         if not root:
             raise Missing("no root view controller")
@@ -709,6 +748,8 @@ class Bridge:
             rt.send(wv, "setBackgroundColor:", rt.send(colours, "clearColor"), restype=None, argtypes=[_id])
             if rt.responds(wv, "setInspectable:"):
                 rt.send(wv, "setInspectable:", True, restype=None, argtypes=[_bool])
+            if delegate is not None:
+                rt.send(wv, "setNavigationDelegate:", delegate, restype=None, argtypes=[_id])
             view = rt.send(vc, "view")
             if not view:
                 raise Missing("no view")
@@ -768,6 +809,8 @@ class Bridge:
             rt.send(rt.send(rt.cls("NSNotificationCenter"), "defaultCenter"), "postNotificationName:object:",
                     rt.string("hideWebView"), None, restype=None, argtypes=[_id, _id])
         rt.send(vc, "dismissViewControllerAnimated:completion:", True, None, restype=None, argtypes=[_bool, _id])
+        if rt.responds(wv, "setNavigationDelegate:"):
+            rt.send(wv, "setNavigationDelegate:", None, restype=None, argtypes=[_id])
         for made in (wv, vc):       # on the main thread: the views go with them
             rt.send(made, "release", restype=None)
 
@@ -778,7 +821,8 @@ class Bridge:
         if own is None:
             return None
         self.on = False
-        return {"vc": own.vc, "wv": own.wv, "window": own.window, "close": lambda: self._close(own)}
+        return {"vc": own.vc, "wv": own.wv, "window": own.window, "delegate": own.delegate,
+                "close": lambda: self._close(own)}
 
     def load(self, url):
         """The page's address in BariStore's own view (an update's build that serves it on another port)."""
@@ -787,6 +831,102 @@ class Bridge:
                 self.rt.main(lambda: self._load(self.own.wv, url))
             except Exception as e:
                 log("bridge: the own view could not load the page (%s)" % e)
+
+    def show(self):
+        """BariStore's own Home Screen icon tapped while the store runs (`baristore` alone): bring the page
+        back. The own view is loaded by its address (`_load`), never by `reload` alone: a web process iOS
+        ended while a-Shell was away leaves it black with nothing to reload, and a fresh load of the page's
+        address brings it back; loading the address again while it is healthy only reloads the page, as
+        a-Shell's own browser does on coming in front. Without an own view the held browsers are reloaded.
+        Whether it was brought back; a step that fails is logged and leaves the page as it is."""
+        if self.rt is None:
+            return False
+        with self.lock:
+            try:
+                if self.own is not None:
+                    if self.page_url:
+                        self.rt.main(lambda: self._load(self.own.wv, self.page_url))
+                    else:
+                        self.rt.on_main(self.own.wv, "reload", ret=_id)
+                    log("bridge: BariStore's icon was tapped while it runs: the own view loaded again")
+                    return True
+                if not self.on:
+                    return False
+                with self.rt.pool():
+                    for view in self.views:
+                        self.rt.on_main(view.web_view, "reload", ret=_id)
+                log("bridge: BariStore's icon was tapped while it runs: the page loaded again")
+                return True
+            except Exception as e:
+                log("bridge: the own view could not be brought back (%s)" % e)
+                return False
+
+    def _own_delegate(self):
+        """The one navigation delegate for the own web view, made once and kept for good: its class is made
+        with the runtime's class calls (a subclass of NSObject, registered, with
+        `webViewWebContentProcessDidTerminate:`), and an instance of it is reclassed to it. The callback runs
+        on the main thread where WebKit reports the end: it only queues the reload, so it never waits for
+        the main thread it runs on. None where the runtime cannot make it: the own view then has no delegate,
+        as before."""
+        rt = self.rt
+        kept = vars(ctypes).setdefault("_baristore_own_delegate", [])
+        vars(ctypes)["_baristore_current_bridge"] = self
+        if kept:
+            return kept[0]
+        try:
+            with rt.pool():
+                cls = rt.cls("BariStoreWebViewDelegate")
+        except Exception:
+            cls = None
+        if cls is None:
+            def terminated(this, _cmd, web_view):
+                bridge = vars(ctypes).get("_baristore_current_bridge") or self
+                try:
+                    threading.Thread(target=bridge._web_ended, args=(web_view,), daemon=True,
+                                     name="own-web-ended").start()
+                except Exception:
+                    pass
+            callback = _webimp(terminated)
+            _kept.append(callback)
+            try:
+                with rt.pool():
+                    cls = rt.allocate_class("BariStoreWebViewDelegate", rt.cls("NSObject"))
+                    if not cls or not rt.add_method(cls, "webViewWebContentProcessDidTerminate:", callback):
+                        raise Missing("no delegate class")
+                    rt.register_class(cls)
+                    delegate = rt.send(rt.send(cls, "alloc"), "init")
+                    if not delegate or not rt.set_class(delegate, cls):
+                        raise Missing("no delegate instance")
+                kept.append(delegate)
+                return delegate
+            except Exception as e:
+                log("bridge: the own view's web delegate could not be made (%s)" % e)
+                return None
+        try:
+            with rt.pool():
+                delegate = rt.send(rt.send(cls, "alloc"), "init")
+            if delegate:
+                kept.append(delegate)
+                return delegate
+        except Exception:
+            pass
+        return None
+
+    def _web_ended(self, web_view):
+        """The own web view's web process ended (its delegate's callback, off the main thread): load the
+        page's address again, as `show` does. Another web view, or none held any more, is left alone."""
+        try:
+            with self.lock:
+                own = self.own
+                if own is None or web_view != own.wv:
+                    return
+                if self.page_url:
+                    self.rt.main(lambda: self._load(own.wv, self.page_url))
+                else:
+                    self.rt.on_main(own.wv, "reload", ret=_id)
+            log("bridge: the own view's web process ended: the page loaded again")
+        except Exception as e:
+            log("bridge: the own view could not load the page again (%s)" % e)
 
     def _load(self, wv, url):
         rt = self.rt
@@ -996,7 +1136,8 @@ class Bridge:
                 return
             try:
                 if isinstance(args, dict):
-                    log("bridge: BariStore's icon was tapped while it runs: the store is in front")
+                    if not self.show():
+                        log("bridge: BariStore's icon was tapped while it runs: the store is in front")
                     continue
                 link = links.read(args)
                 log("bridge: a link came while BariStore runs (%s)" % (link["kind"] or "an error"))
