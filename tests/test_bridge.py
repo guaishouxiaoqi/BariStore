@@ -267,6 +267,9 @@ class Root(Obj):
     def presentViewController_animated_completion_(self, vc, animated, completion):
         self.runtime.events.append("present")
         vc.presenter, self.presented = self, vc
+        self.completion = completion
+        if completion is not None:
+            completion(None, None)
 
 
 class Window(Obj):
@@ -762,6 +765,16 @@ class OwnViewTest(unittest.TestCase):
         self.assertTrue(self.b.start(URL))
         self.assertTrue(self.b.state()["on"])
 
+    def test_the_first_load_waits_for_the_presentation(self):
+        # Loaded before the view is in a window, the page lays out with no bottom safe area
+        # (the tab bar a safe area too high, until a tab switch lays it out again): the first
+        # load is asked in the presentation's completion, once the view is in its window.
+        self.assertTrue(self.b.present(URL, "w1", "dark"))
+        wv = self.own().contents.subviews[0]
+        self.assertEqual((wv.loads, wv.loaded), (1, URL))       # the fake presents at once, completion and all
+        self.assertIsNotNone(self.rt.root.completion)
+        self.assertTrue(self.b.show())                          # an icon tap afterwards loads by address, as before
+        self.assertEqual((wv.loads, wv.loaded), (2, URL))
     def test_the_window_of_the_command_the_only_one_or_the_one_in_front(self):
         self.assertTrue(self.b.present(URL, "w2", "system"))
         self.assertIs(self.rt.app.scenes[1].delegate().window().root.presented, self.own())
