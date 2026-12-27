@@ -253,6 +253,15 @@ class Web(unittest.TestCase):
         self.assertEqual(self.request("GET", "/%s/" % ("b" * 32))[0].status, 404)
         r, _ = self.request("GET", "/%s" % KEY)
         self.assertEqual((r.status, r.getheader("Location")), (301, "/%s/" % KEY))
+    def test_first_layout_relaid_out_once_view_settles(self):
+        # The first layout happens before the own view is in its window, with no bottom
+        # safe area: the floating tab bar sits a safe area too high until a tab switch
+        # lays it out again (1.6.25 screenshot). nav.js re-lays-out after a double frame
+        # and a short delay instead of a presentation completion (none can be made).
+        r, body = self.request("GET", "/%s/page/nav.js" % KEY)
+        self.assertEqual(r.status, 200)
+        self.assertIn(b"offsetWidth", body)
+        self.assertIn(b"requestAnimationFrame", body)
         r, data = self.request("GET", "/%s/api/ping" % KEY)
         self.assertEqual(json.loads(data)["busy"], False)
         self.assertTrue(self.web.answers())

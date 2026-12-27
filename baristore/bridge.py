@@ -633,14 +633,23 @@ class Bridge:
 
     def reload(self):
         """The page loaded again in the web views that show it (no new history entry):
-        iOS ended its web process while a-Shell was away (M16)."""
+        iOS ended its web process while a-Shell was away (M16). The own view is
+        loaded by its address, never by `reload` alone: a web process iOS ended
+        leaves nothing to reload, so a `reload` there leaves the view blank
+        (white) even though it was asked — as `show` does. The load runs on the
+        main thread (`Runtime.main`, as `show`/`load`/`_web_ended` do): asked
+        from the watch thread straight on the web view, a loadRequest: there
+        takes a-Shell down (the white page flashed and the app quit)."""
         if not self.on:
             return False
         with self.lock:
             try:
                 with self.rt.pool():
                     for wv in [v.web_view for v in self.views] + ([self.own.wv] if self.own else []):
-                        self.rt.on_main(wv, "reload", ret=_id)
+                        if self.own is not None and wv == self.own.wv and self.page_url:
+                            self.rt.main(lambda wv=wv, url=self.page_url: self._load(wv, url))
+                        else:
+                            self.rt.on_main(wv, "reload", ret=_id)
                 log("bridge: the page was loaded again")
                 return True
             except Exception as e:
@@ -778,6 +787,16 @@ class Bridge:
             rt.send(vc, "setOverrideUserInterfaceStyle:", STYLES.get(theme, 0), restype=None, argtypes=[_long])
             self._load(wv, url)
             where = identifier(scene)
+            # No completion block. A completion handed to UIKit has to be a real block object
+            # (isa / invoke / descriptor); ctypes cannot make one, and a trampoline address
+            # passed as one is read as a block header and takes a-Shell down on the first
+            # presentation -- 1.6.22 (typed as a method) and 1.6.24 (typed as a block, copied
+            # with _Block_copy) both quit on entry on the device, and on 1.6.24 the main
+            # thread stopped answering within the 3 s dispatch wait. Loading first and passing
+            # no completion is the order 1.6.20 shipped and entered on. The cost, accepted:
+            # a load asked before the view is in its window can lay the page out with no
+            # bottom safe area (the tab bar a safe area too high until a tab switch) -- the
+            # 1.6.22 symptom. Entering the store matters more than that first layout.
             rt.send(root, "presentViewController:animated:completion:", vc, True, None, restype=None,
                     argtypes=[_id, _bool, _id])
             return vc, wv, where

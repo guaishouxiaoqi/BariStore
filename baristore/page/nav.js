@@ -793,6 +793,19 @@ addEventListener("resize", () => {
   checkTyping();
   bridgeAgain();
 });
+/* The first layout, before the own view is in its window, has no bottom safe area: the
+   floating tab bar sits a safe area too high (its bottom is env(safe-area-inset-bottom)
+   based, screens.css), leaving a blank band above the home indicator -- until a tab
+   switch lays it out again. The presentation's completion cannot be used to reload once
+   it is in its window (no real block can be made from ctypes; 1.6.22/1.6.24 quit on
+   entry), so the page itself re-lays-out once the view has settled: a double frame, then
+   a short delay, each asking the browser to lay out again. The tab bar's position is
+   pure CSS, so a forced layout re-reads the safe area once the view is in its window. */
+requestAnimationFrame(() => requestAnimationFrame(() => {
+  if (closed) return;
+  void document.body.offsetWidth;
+  setTimeout(() => { if (!closed) void document.body.offsetWidth; }, 350);
+}));
 document.fonts?.ready.then(() => { placeLens(); if (S && booted) fitText(topLayer()); });
 // The lens can be held and slid to another tab; a tap still taps its button. Where the bar and its tabs are is
 // measured once, when the slide starts; each frame it closes on the finger by a part of the way (by time, at any

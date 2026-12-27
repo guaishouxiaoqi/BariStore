@@ -267,6 +267,7 @@ class Root(Obj):
     def presentViewController_animated_completion_(self, vc, animated, completion):
         self.runtime.events.append("present")
         vc.presenter, self.presented = self, vc
+        self.completion = completion          # recorded, never called: no completion is passed (1.6.25)
 
 
 class Window(Obj):
@@ -356,6 +357,7 @@ class FakeRuntime:
         yield
 
     def main(self, fn, late=None, always=False):
+        self.main_turns = getattr(self, "main_turns", 0) + 1
         if self.stuck and not always:
             raise Missing("the main thread did not answer")
         return fn()
@@ -762,6 +764,20 @@ class OwnViewTest(unittest.TestCase):
         self.assertTrue(self.b.start(URL))
         self.assertTrue(self.b.state()["on"])
 
+    def test_the_first_load_is_asked_before_the_presentation_with_no_completion(self):
+        # No completion block is handed to UIKit: a block has to be a real block object
+        # (isa / invoke / descriptor), which ctypes cannot make -- a trampoline passed as
+        # one is read as a block header and takes a-Shell down on the first presentation
+        # (1.6.22 typed as a method, 1.6.24 typed as a block: both quit on entry, and the
+        # 1.6.24 log shows the main thread not answering within the 3 s dispatch wait).
+        # The stable order (1.6.20) loads first and passes no completion; the fake records
+        # the completion it is given, so None here is the check the fake can make.
+        self.assertTrue(self.b.present(URL, "w1", "dark"))
+        wv = self.own().contents.subviews[0]
+        self.assertEqual((wv.loads, wv.loaded), (1, URL))
+        self.assertIsNone(self.rt.root.completion)
+        self.assertTrue(self.b.show())                          # an icon tap afterwards loads by address, as before
+        self.assertEqual((wv.loads, wv.loaded), (2, URL))
     def test_the_window_of_the_command_the_only_one_or_the_one_in_front(self):
         self.assertTrue(self.b.present(URL, "w2", "system"))
         self.assertIs(self.rt.app.scenes[1].delegate().window().root.presented, self.own())
@@ -867,7 +883,7 @@ class OwnViewTest(unittest.TestCase):
         self.assertTrue(self.b.shown())
         self.assertTrue(self.b.clear_history())                 # nothing of a-Shell's before the page
         self.assertTrue(self.b.reload())
-        self.assertEqual(wv.reloads, 1)
+        self.assertEqual((wv.reloads, wv.loads, wv.loaded), (0, 2, URL))   # by its address, not `reload` alone
         self.assertTrue(self.b.start(URL))                      # nothing of a-Shell's to take: still held
         self.assertTrue(self.b.state()["edges"])
         self.b.load(URL + "x")
@@ -1003,6 +1019,33 @@ class OwnViewTest(unittest.TestCase):
         wv.loaded, wv.loads = None, 0
         self.assertTrue(self.b.show())
         self.assertEqual((wv.loads, wv.loaded), (1, moved))
+
+    def test_reload_loads_the_own_view_by_its_address(self):
+        # Back from a stop the watch loads the page again (`reload`): a web process iOS ended
+        # leaves nothing to `reload`, so the own view must be loaded by its address — the
+        # white page after a long stop (the icon tap and the web-process end already did).
+        self.assertTrue(self.b.present(URL, "w1", "system"))
+        wv = self.own().contents.subviews[0]
+        wv.loaded, wv.loads, wv.reloads = None, 0, 0
+        self.assertTrue(self.b.reload())
+        self.assertEqual((wv.loads, wv.loaded, wv.reloads), (1, URL, 0))
+        moved = URL.replace(":50000", ":50003")
+        self.b.load(moved)
+        wv.loaded, wv.loads, wv.reloads = None, 0, 0
+        self.assertTrue(self.b.reload())
+        self.assertEqual((wv.loads, wv.loaded, wv.reloads), (1, moved, 0))   # never the old address
+        self.b.page_url = ""
+        wv.loaded, wv.loads, wv.reloads = None, 0, 0
+        self.assertTrue(self.b.reload())
+        self.assertEqual((wv.loads, wv.reloads), (0, 1))                     # no address known: `reload` as before
+        # The load runs on the main thread (asked from the watch thread): a loadRequest: sent
+        # straight from there takes a-Shell down — the white page flashed and the app quit (1.6.21).
+        self.rt.main_turns = 0
+        wv.loaded, wv.loads, wv.reloads = None, 0, 0
+        self.b.page_url = URL
+        self.assertTrue(self.b.reload())
+        self.assertEqual((wv.loads, wv.loaded, wv.reloads), (1, URL, 0))
+        self.assertGreaterEqual(self.rt.main_turns, 1)          # on the main thread, not the caller's
 
     def test_off_a_device_nothing_of_it(self):
         b = Bridge(None)
