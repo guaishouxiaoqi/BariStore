@@ -228,7 +228,7 @@ select:focus, select:focus-visible { outline: none; }
 .codebox .code { font: 700 44px/1.1 ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: .14em; color: var(--acc); margin-top: 4px; direction: ltr; }
 
 /* ---------------------------------------------------------------- the tab bar, floating; an iPad's sidebar */
-#tabs { position: fixed; z-index: 20; left: 0; right: 0; margin: 0 auto; bottom: max(12px, calc(env(safe-area-inset-bottom) - 20px));
+#tabs { position: fixed; z-index: 20; left: 0; right: 0; margin: 0 auto; bottom: max(8px, calc(env(safe-area-inset-bottom) - 34px));
   width: min(360px, calc(100% - 28px)); height: 62px; padding: 5px; border-radius: 999px; display: flex; background: var(--bar);
   box-shadow: var(--float); touch-action: none; user-select: none; -webkit-user-select: none; }
 #tabs[hidden] { display: none; }
