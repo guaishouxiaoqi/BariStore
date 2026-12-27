@@ -267,9 +267,7 @@ class Root(Obj):
     def presentViewController_animated_completion_(self, vc, animated, completion):
         self.runtime.events.append("present")
         vc.presenter, self.presented = self, vc
-        self.completion = completion
-        if completion is not None:
-            completion(completion)      # a block is called with itself first, as UIKit calls it
+        self.completion = completion          # recorded, never called: no completion is passed (1.6.25)
 
 
 class Window(Obj):
@@ -766,26 +764,20 @@ class OwnViewTest(unittest.TestCase):
         self.assertTrue(self.b.start(URL))
         self.assertTrue(self.b.state()["on"])
 
-    def test_the_first_load_waits_for_the_presentation(self):
-        # Loaded before the view is in a window, the page lays out with no bottom safe area
-        # (the tab bar a safe area too high, until a tab switch lays it out again): the first
-        # load is asked in the presentation's completion, once the view is in its window.
+    def test_the_first_load_is_asked_before_the_presentation_with_no_completion(self):
+        # No completion block is handed to UIKit: a block has to be a real block object
+        # (isa / invoke / descriptor), which ctypes cannot make -- a trampoline passed as
+        # one is read as a block header and takes a-Shell down on the first presentation
+        # (1.6.22 typed as a method, 1.6.24 typed as a block: both quit on entry, and the
+        # 1.6.24 log shows the main thread not answering within the 3 s dispatch wait).
+        # The stable order (1.6.20) loads first and passes no completion; the fake records
+        # the completion it is given, so None here is the check the fake can make.
         self.assertTrue(self.b.present(URL, "w1", "dark"))
         wv = self.own().contents.subviews[0]
-        self.assertEqual((wv.loads, wv.loaded), (1, URL))       # the fake presents at once, completion and all
-        self.assertIsNotNone(self.rt.root.completion)
+        self.assertEqual((wv.loads, wv.loaded), (1, URL))
+        self.assertIsNone(self.rt.root.completion)
         self.assertTrue(self.b.show())                          # an icon tap afterwards loads by address, as before
         self.assertEqual((wv.loads, wv.loaded), (2, URL))
-    def test_the_completion_is_a_block_not_a_method(self):
-        # UIKit calls a completion block with the block itself as the first argument: a
-        # completion typed (self, _cmd) is called with the block's context read as an
-        # object and takes the process down on the first presentation (1.6.22: quit on
-        # entry, no traceback). The fake runtime cannot tell the two apart by calling, so
-        # the trampoline's own type is what is checked: one argument, like `_turn`.
-        self.assertTrue(self.b.present(URL, "w1", "dark"))
-        completion = self.rt.root.completion
-        self.assertIsNotNone(completion)
-        self.assertEqual(len(completion._argtypes_), 1)
     def test_the_window_of_the_command_the_only_one_or_the_one_in_front(self):
         self.assertTrue(self.b.present(URL, "w2", "system"))
         self.assertIs(self.rt.app.scenes[1].delegate().window().root.presented, self.own())

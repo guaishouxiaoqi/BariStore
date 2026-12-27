@@ -83,10 +83,6 @@ _id, _sel, _bool, _long, _ulong = (ctypes.c_void_p, ctypes.c_void_p, ctypes.c_bo
                                     ctypes.c_ulong)
 _imp = ctypes.CFUNCTYPE(None, _id, _id, _id, _id)      # scene:openURLContexts: (self, _cmd, scene, contexts)
 _webimp = ctypes.CFUNCTYPE(None, _id, _id, _id)  # webViewWebContentProcessDidTerminate: (self, _cmd, webView)
-# A presentation's completion block, as the trampoline it is handed to UIKit as: a block is called
-# with its own context as the first argument, never with (self, _cmd) — a completion typed that
-# way is called with the block's context read as an object, and takes the process down on the
-# first presentation (1.6.22). `_turn` is that same shape.
 # The callbacks made, for good: a call may be running on the main thread as one is put back. Kept on ctypes, which
 # outlives an update's restart (launcher.py lets BariStore's own modules go).
 _kept = vars(ctypes).setdefault("_baristore_imps", [])
@@ -789,33 +785,20 @@ class Bridge:
             rt.send(vc, "setModalPresentationStyle:", 0, restype=None, argtypes=[_long])      # full screen
             rt.send(vc, "setModalTransitionStyle:", 2, restype=None, argtypes=[_long])        # cross dissolve
             rt.send(vc, "setOverrideUserInterfaceStyle:", STYLES.get(theme, 0), restype=None, argtypes=[_long])
+            self._load(wv, url)
             where = identifier(scene)
-            # Loaded only once the presentation is done, in its completion: a load asked while the
-            # view is still being presented (before it is in a window) lays the page out with no
-            # bottom safe area, so the floating tab bar sits a safe area too high — until the next
-            # layout (a tab switch) lays it out again. The completion runs on the main thread,
-            # where the presentation already runs, so the load needs no turn of it.
-            def done(_block, _wv=wv, _url=url):
-                try:
-                    self._load(_wv, _url)
-                except Exception as e:
-                    log("bridge: the own view could not load the page (%s)" % e)
-            # As a block, not as a method: UIKit calls a completion block with the block itself
-            # as the first argument (see `_turn`), so the trampoline is the block's invoke
-            # pointer and the block is copied (`_Block_copy`) to outlive this call, as UIKit
-            # copies it. A completion typed (self, _cmd) instead is called with the block's
-            # context read as an object and takes the process down (1.6.22: quit on entry).
-            completion = _turn(done)
-            _kept.append(completion)
-            try:
-                copied = ctypes.CDLL(None)._Block_copy(ctypes.cast(completion, ctypes.c_void_p))
-            except Exception:
-                copied = None
-            if copied:
-                _kept.append(copied)
-                completion = copied
-            rt.send(root, "presentViewController:animated:completion:", vc, True, completion,
-                    restype=None, argtypes=[_id, _bool, _id])
+            # No completion block. A completion handed to UIKit has to be a real block object
+            # (isa / invoke / descriptor); ctypes cannot make one, and a trampoline address
+            # passed as one is read as a block header and takes a-Shell down on the first
+            # presentation -- 1.6.22 (typed as a method) and 1.6.24 (typed as a block, copied
+            # with _Block_copy) both quit on entry on the device, and on 1.6.24 the main
+            # thread stopped answering within the 3 s dispatch wait. Loading first and passing
+            # no completion is the order 1.6.20 shipped and entered on. The cost, accepted:
+            # a load asked before the view is in its window can lay the page out with no
+            # bottom safe area (the tab bar a safe area too high until a tab switch) -- the
+            # 1.6.22 symptom. Entering the store matters more than that first layout.
+            rt.send(root, "presentViewController:animated:completion:", vc, True, None, restype=None,
+                    argtypes=[_id, _bool, _id])
             return vc, wv, where
         except BaseException:
             for made in (wv, vc):
