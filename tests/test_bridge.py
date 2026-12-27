@@ -867,7 +867,7 @@ class OwnViewTest(unittest.TestCase):
         self.assertTrue(self.b.shown())
         self.assertTrue(self.b.clear_history())                 # nothing of a-Shell's before the page
         self.assertTrue(self.b.reload())
-        self.assertEqual(wv.reloads, 1)
+        self.assertEqual((wv.reloads, wv.loads, wv.loaded), (0, 2, URL))   # by its address, not `reload` alone
         self.assertTrue(self.b.start(URL))                      # nothing of a-Shell's to take: still held
         self.assertTrue(self.b.state()["edges"])
         self.b.load(URL + "x")
@@ -1003,6 +1003,25 @@ class OwnViewTest(unittest.TestCase):
         wv.loaded, wv.loads = None, 0
         self.assertTrue(self.b.show())
         self.assertEqual((wv.loads, wv.loaded), (1, moved))
+
+    def test_reload_loads_the_own_view_by_its_address(self):
+        # Back from a stop the watch loads the page again (`reload`): a web process iOS ended
+        # leaves nothing to `reload`, so the own view must be loaded by its address — the
+        # white page after a long stop (the icon tap and the web-process end already did).
+        self.assertTrue(self.b.present(URL, "w1", "system"))
+        wv = self.own().contents.subviews[0]
+        wv.loaded, wv.loads, wv.reloads = None, 0, 0
+        self.assertTrue(self.b.reload())
+        self.assertEqual((wv.loads, wv.loaded, wv.reloads), (1, URL, 0))
+        moved = URL.replace(":50000", ":50003")
+        self.b.load(moved)
+        wv.loaded, wv.loads, wv.reloads = None, 0, 0
+        self.assertTrue(self.b.reload())
+        self.assertEqual((wv.loads, wv.loaded, wv.reloads), (1, moved, 0))   # never the old address
+        self.b.page_url = ""
+        wv.loaded, wv.loads, wv.reloads = None, 0, 0
+        self.assertTrue(self.b.reload())
+        self.assertEqual((wv.loads, wv.reloads), (0, 1))                     # no address known: `reload` as before
 
     def test_off_a_device_nothing_of_it(self):
         b = Bridge(None)

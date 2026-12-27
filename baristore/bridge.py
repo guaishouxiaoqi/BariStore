@@ -633,14 +633,20 @@ class Bridge:
 
     def reload(self):
         """The page loaded again in the web views that show it (no new history entry):
-        iOS ended its web process while a-Shell was away (M16)."""
+        iOS ended its web process while a-Shell was away (M16). The own view is
+        loaded by its address, never by `reload` alone: a web process iOS ended
+        leaves nothing to reload, so a `reload` there leaves the view blank
+        (white) even though it was asked — as `show` does."""
         if not self.on:
             return False
         with self.lock:
             try:
                 with self.rt.pool():
                     for wv in [v.web_view for v in self.views] + ([self.own.wv] if self.own else []):
-                        self.rt.on_main(wv, "reload", ret=_id)
+                        if self.own is not None and wv == self.own.wv and self.page_url:
+                            self._load(wv, self.page_url)
+                        else:
+                            self.rt.on_main(wv, "reload", ret=_id)
                 log("bridge: the page was loaded again")
                 return True
             except Exception as e:
