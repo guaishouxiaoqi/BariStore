@@ -83,7 +83,10 @@ _id, _sel, _bool, _long, _ulong = (ctypes.c_void_p, ctypes.c_void_p, ctypes.c_bo
                                     ctypes.c_ulong)
 _imp = ctypes.CFUNCTYPE(None, _id, _id, _id, _id)      # scene:openURLContexts: (self, _cmd, scene, contexts)
 _webimp = ctypes.CFUNCTYPE(None, _id, _id, _id)  # webViewWebContentProcessDidTerminate: (self, _cmd, webView)
-_doneimp = ctypes.CFUNCTYPE(None, _id, _id)       # a presentation's completion (self, _cmd)
+# A presentation's completion block, as the trampoline it is handed to UIKit as: a block is called
+# with its own context as the first argument, never with (self, _cmd) — a completion typed that
+# way is called with the block's context read as an object, and takes the process down on the
+# first presentation (1.6.22). `_turn` is that same shape.
 # The callbacks made, for good: a call may be running on the main thread as one is put back. Kept on ctypes, which
 # outlives an update's restart (launcher.py lets BariStore's own modules go).
 _kept = vars(ctypes).setdefault("_baristore_imps", [])
@@ -792,13 +795,25 @@ class Bridge:
             # bottom safe area, so the floating tab bar sits a safe area too high — until the next
             # layout (a tab switch) lays it out again. The completion runs on the main thread,
             # where the presentation already runs, so the load needs no turn of it.
-            def done(_self, _cmd, _wv=wv, _url=url):
+            def done(_block, _wv=wv, _url=url):
                 try:
                     self._load(_wv, _url)
                 except Exception as e:
                     log("bridge: the own view could not load the page (%s)" % e)
-            completion = _doneimp(done)
+            # As a block, not as a method: UIKit calls a completion block with the block itself
+            # as the first argument (see `_turn`), so the trampoline is the block's invoke
+            # pointer and the block is copied (`_Block_copy`) to outlive this call, as UIKit
+            # copies it. A completion typed (self, _cmd) instead is called with the block's
+            # context read as an object and takes the process down (1.6.22: quit on entry).
+            completion = _turn(done)
             _kept.append(completion)
+            try:
+                copied = ctypes.CDLL(None)._Block_copy(ctypes.cast(completion, ctypes.c_void_p))
+            except Exception:
+                copied = None
+            if copied:
+                _kept.append(copied)
+                completion = copied
             rt.send(root, "presentViewController:animated:completion:", vc, True, completion,
                     restype=None, argtypes=[_id, _bool, _id])
             return vc, wv, where
