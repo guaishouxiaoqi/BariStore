@@ -417,6 +417,7 @@ class Bridge:
             return cls(None)
         if own:
             bridge.own, bridge.on = Own(own["vc"], own["wv"], own["window"], own.get("delegate")), True
+            bridge.page_url = own.get("page_url") or ""
             vars(ctypes)["_baristore_current_bridge"] = bridge
         return bridge
 
@@ -440,6 +441,8 @@ class Bridge:
         if self.rt is None:
             return False
         if self.own is not None:        # a-Shell's browsers were blanked as it came (`present`)
+            with self.lock:
+                self.page_url = page_url
             return True
         if self.given_up:
             return False
@@ -822,11 +825,13 @@ class Bridge:
             return None
         self.on = False
         return {"vc": own.vc, "wv": own.wv, "window": own.window, "delegate": own.delegate,
+                "page_url": self.page_url,
                 "close": lambda: self._close(own)}
 
     def load(self, url):
         """The page's address in BariStore's own view (an update's build that serves it on another port)."""
         if self.own is not None:
+            self.page_url = url
             try:
                 self.rt.main(lambda: self._load(self.own.wv, url))
             except Exception as e:

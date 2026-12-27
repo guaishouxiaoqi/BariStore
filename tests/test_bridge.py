@@ -825,7 +825,8 @@ class OwnViewTest(unittest.TestCase):
         self.b.stop(keep=True)
         self.assertEqual((self.rt.events, vc.dismissed), (["present"], False))
         given = self.b.hand_over()
-        self.assertEqual(set(given), {"vc", "wv", "window", "delegate", "close"})
+        self.assertEqual(set(given), {"vc", "wv", "window", "delegate", "page_url", "close"})
+        self.assertEqual(given["page_url"], URL)                 # the current address goes with the view
         self.assertIsNotNone(given["delegate"])
         wv = vc.contents.subviews[0]
         self.assertIs(wv.sent["setNavigationDelegate_"], given["delegate"])   # the delegate stays on the view
@@ -837,6 +838,7 @@ class OwnViewTest(unittest.TestCase):
         again = Bridge.make(own=given)
         self.assertEqual((again.own.vc, again.own.window, again.state()["on"]), (vc, "w1", True))
         self.assertIs(again.own.delegate, given["delegate"])
+        self.assertEqual(again.page_url, URL)                    # restored, so a hot-start reload uses it
         self.assertEqual(self.rt.events, ["present"])           # nothing closed or retained again
         self.assertEqual([m.retained for m in self.rt.made], [1, 1])
         again.stop()
@@ -870,6 +872,7 @@ class OwnViewTest(unittest.TestCase):
         self.assertTrue(self.b.state()["edges"])
         self.b.load(URL + "x")
         self.assertEqual(wv.loaded, URL + "x")
+        self.assertEqual(self.b.page_url, URL + "x")             # kept, so the next reload uses this address
         self.b.look("light")
         self.assertEqual(self.own().sent["setOverrideUserInterfaceStyle_"], 1)
         self.rt.stuck = True
@@ -973,6 +976,33 @@ class OwnViewTest(unittest.TestCase):
         self.assertFalse(self.b.shown())
         wv.window = True
         self.assertTrue(self.b.shown())
+
+    def test_after_a_port_change_the_reload_uses_the_current_address(self):
+        # An update moved the page to a new port: the own view was sent to the new address (`load`),
+        # and neither an icon tap nor a web-process end may reload the old one (a white page).
+        self.assertTrue(self.b.present(URL, "w1", "system"))
+        wv = self.own().contents.subviews[0]
+        moved = URL.replace(":50000", ":50001")
+        self.b.load(moved)
+        self.assertEqual((wv.loaded, self.b.page_url), (moved, moved))
+        wv.loaded, wv.loads = None, 0
+        self.assertTrue(self.b.show())
+        self.assertEqual((wv.loads, wv.loaded), (1, moved))
+        wv.loaded, wv.loads = None, 0
+        self.b._web_ended(wv)
+        self.assertEqual((wv.loads, wv.loaded), (1, moved))
+
+    def test_start_with_the_own_view_keeps_the_current_address(self):
+        # The page asks (`start`) as it loads: with the own view held it still records the current
+        # address, so a later reload never goes back to an earlier run's.
+        self.assertTrue(self.b.present(URL, "w1", "system"))
+        moved = URL.replace(":50000", ":50002")
+        self.assertTrue(self.b.start(moved))
+        self.assertEqual(self.b.page_url, moved)
+        wv = self.own().contents.subviews[0]
+        wv.loaded, wv.loads = None, 0
+        self.assertTrue(self.b.show())
+        self.assertEqual((wv.loads, wv.loaded), (1, moved))
 
     def test_off_a_device_nothing_of_it(self):
         b = Bridge(None)
