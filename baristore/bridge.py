@@ -637,7 +637,10 @@ class Bridge:
         iOS ended its web process while a-Shell was away (M16). The own view is
         loaded by its address, never by `reload` alone: a web process iOS ended
         leaves nothing to reload, so a `reload` there leaves the view blank
-        (white) even though it was asked — as `show` does."""
+        (white) even though it was asked — as `show` does. The load runs on the
+        main thread (`Runtime.main`, as `show`/`load`/`_web_ended` do): asked
+        from the watch thread straight on the web view, a loadRequest: there
+        takes a-Shell down (the white page flashed and the app quit)."""
         if not self.on:
             return False
         with self.lock:
@@ -645,7 +648,7 @@ class Bridge:
                 with self.rt.pool():
                     for wv in [v.web_view for v in self.views] + ([self.own.wv] if self.own else []):
                         if self.own is not None and wv == self.own.wv and self.page_url:
-                            self._load(wv, self.page_url)
+                            self.rt.main(lambda wv=wv, url=self.page_url: self._load(wv, url))
                         else:
                             self.rt.on_main(wv, "reload", ret=_id)
                 log("bridge: the page was loaded again")

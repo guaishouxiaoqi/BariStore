@@ -359,6 +359,7 @@ class FakeRuntime:
         yield
 
     def main(self, fn, late=None, always=False):
+        self.main_turns = getattr(self, "main_turns", 0) + 1
         if self.stuck and not always:
             raise Missing("the main thread did not answer")
         return fn()
@@ -1035,6 +1036,14 @@ class OwnViewTest(unittest.TestCase):
         wv.loaded, wv.loads, wv.reloads = None, 0, 0
         self.assertTrue(self.b.reload())
         self.assertEqual((wv.loads, wv.reloads), (0, 1))                     # no address known: `reload` as before
+        # The load runs on the main thread (asked from the watch thread): a loadRequest: sent
+        # straight from there takes a-Shell down — the white page flashed and the app quit (1.6.21).
+        self.rt.main_turns = 0
+        wv.loaded, wv.loads, wv.reloads = None, 0, 0
+        self.b.page_url = URL
+        self.assertTrue(self.b.reload())
+        self.assertEqual((wv.loads, wv.loaded, wv.reloads), (1, URL, 0))
+        self.assertGreaterEqual(self.rt.main_turns, 1)          # on the main thread, not the caller's
 
     def test_off_a_device_nothing_of_it(self):
         b = Bridge(None)
