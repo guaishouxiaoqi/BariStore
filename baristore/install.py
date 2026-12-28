@@ -15,10 +15,11 @@ import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 
 from . import ashell, der, icons, state, store
+from . import plugins as plugins_mod
 from .apple import portal as portal_mod
 from .device import services
 from .log import line as log
-from .sign import bundle, codesign, p12
+from .sign import bundle, codesign, inject, p12
 
 # What an app does with BariStore's files (`kind_for`), from its IPA, never
 # from the identifier it was installed under: an App ID can be reused for
@@ -88,11 +89,13 @@ class Options:
     keep_id); bundle_id: an optional main Bundle ID used only when signing
     with a certificate; app_name: the app's display name; workspace_note: a
     note kept only in BariStore's local app record; extended_virtual_addressing:
-    include the entitlement only when the selected profile grants it and iOS supports it."""
+    include the entitlement only when the selected profile grants it and iOS supports it;
+    plugins: plugin file ids (baristore.plugins) injected at signing: each .dylib goes into the
+    app's Frameworks/ and the main executable gains a weak load command for it (sign/inject.py)."""
 
     def __init__(self, remove_extensions=False, increased_memory=False, icon="", copy="", main_profile=False,
                  keep_id=False, rename="", effects=None, use_cert_id=False, app_name="", workspace_note="",
-                 bundle_id="", extended_virtual_addressing=False):
+                 bundle_id="", extended_virtual_addressing=False, plugins=None):
         self.remove_extensions, self.increased_memory, self.icon = remove_extensions, increased_memory, icon
         self.rename = clean_name(rename)
         self.effects = dict(effects) if isinstance(effects, dict) else {}
@@ -105,6 +108,7 @@ class Options:
         self.keep_id = keep_id is True and not self.use_cert_id and not self.bundle_id
         self.app_name, self.workspace_note = clean(app_name, 80), clean(workspace_note, 160)
         self.extended_virtual_addressing = extended_virtual_addressing is True
+        self.plugins = plugins_mod.clean_ids(plugins)
 
     def json(self):
         return {"remove_extensions": self.remove_extensions, "increased_memory": self.increased_memory,
@@ -112,7 +116,8 @@ class Options:
                 "rename": self.rename, **({"effects": self.effects} if self.effects else {}),
                 "use_cert_id": self.use_cert_id, "app_name": self.app_name, "workspace_note": self.workspace_note,
                 "bundle_id": self.bundle_id,
-                "extended_virtual_addressing": self.extended_virtual_addressing}
+                "extended_virtual_addressing": self.extended_virtual_addressing,
+                **({"plugins": self.plugins} if self.plugins else {})}
 
     @classmethod
     def of(cls, d):
@@ -122,7 +127,8 @@ class Options:
                    d.get("main_profile") is True, d.get("keep_id") is True, text("rename"), d.get("effects"),
                    use_cert_id=d.get("use_cert_id") is True, app_name=text("app_name"),
                    workspace_note=text("workspace_note"), bundle_id=text("bundle_id"),
-                   extended_virtual_addressing=d.get("extended_virtual_addressing") is True)
+                   extended_virtual_addressing=d.get("extended_virtual_addressing") is True,
+                   plugins=d.get("plugins") if isinstance(d.get("plugins"), list) else None)
 
 
 # Installed: what BariStore keeps of an app it installed (installed.json).
@@ -186,7 +192,7 @@ class Installed:
         return Options(o.remove_extensions, o.increased_memory or self.increased_memory, o.icon, o.copy,
                        o.main_profile, o.keep_id, o.rename, o.effects, use_cert_id=o.use_cert_id,
                        app_name=o.app_name, workspace_note=o.workspace_note, bundle_id=o.bundle_id,
-                       extended_virtual_addressing=o.extended_virtual_addressing)
+                       extended_virtual_addressing=o.extended_virtual_addressing, plugins=o.plugins)
 
 
 def custom_identifier(typed, team):
@@ -580,7 +586,38 @@ def read_ipa(ipa_path, opts, team, status, progress):
         except ValueError as e:
             log("install: the icon cannot be used: %s" % e)
             raise InstallError("The icon you chose cannot be used: choose another.")
+    if opts.plugins:
+        inject_plugins(ipa, main, opts.plugins)
     return ipa, main
+
+
+def inject_plugins(ipa, main, plugin_ids):
+    """把用户选的插件注入这个 IPA：.dylib 放进主 App 的 Frameworks/，
+    主程序加 @rpath 弱加载命令（缺 Frameworks 的 LC_RPATH 时补上）。
+    签名时 bundle._sign 会把 Frameworks 里的 .dylib 自动签名并密封，
+    所以这里只需要改文件和主程序的加载命令。插件文件没了或主程序没有
+    空位时明确报错，不猜测。"""
+    pairs = plugins_mod.dylibs_for(plugin_ids)          # [(文件名, 字节)]，坏文件在此报错
+    if not pairs:
+        return
+    exe_path = main.dir + "/" + main.executable
+    entry = ipa.files.get(exe_path)
+    if entry is None:
+        raise InstallError("The app's main program was not found.")
+    if entry.streamed is not None:
+        with bundle.archive(ipa.path) as z:
+            data = z.read(entry.raw)
+    else:
+        data = entry.data
+    libs = ["@rpath/" + base for base, _ in pairs]
+    try:
+        data = inject.add_load_commands(data, libs, ["@executable_path/Frameworks"])
+    except (inject.InjectError, codesign.SignError) as e:
+        raise InstallError("This app's main program cannot take a plugin load command: %s" % e)
+    ipa.put(exe_path, data, entry.mode)
+    for base, blob in pairs:
+        ipa.put(main.dir + "/Frameworks/" + base, blob, 0o755)
+    log("install: injected %d plugin dylib(s): %s" % (len(pairs), ", ".join(b for b, _ in pairs)))
 
 
 def prepare_and_sign(ctx, holder, ipa_path, opts, status, progress):

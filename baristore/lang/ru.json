@@ -1173,5 +1173,29 @@
  "Could not update the cellular Shortcut recovery record.": "Не удалось обновить запись восстановления команды обновления через сотовую сеть.",
  "Repeat 70 Times": "Повторить 70 раз",
  "The Shortcut waits one second between quick polls. Finish on DONE or FAILED. For NEEDS_APP, answer in BariStore and run the Shortcut again.": "Команда быстрого доступа делает паузу в одну секунду между быстрыми проверками. Завершите на DONE или FAILED. При NEEDS_APP ответьте в BariStore и запустите команду снова.",
- "The poll returns quickly; BariStore keeps the renewal worker running.": "Проверка быстро завершается, а BariStore продолжает выполнение процесса продления."
+ "The poll returns quickly; BariStore keeps the renewal worker running.": "Проверка быстро завершается, а BariStore продолжает выполнение процесса продления.",
+ "{0} plugin": {
+  "one": "{0} плагин",
+  "few": "{0} плагина",
+  "many": "{0} плагинов",
+  "other": "{0} плагина"
+ },
+ "Injected plugins": "Injected plugins",
+ "Add plugin": "Add plugin",
+ "A .dylib or .deb plugin file.": "A .dylib or .deb plugin file.",
+ "No plugins yet. Tap Add plugin, or share a plugin to BariStore from Files.": "No plugins yet. Tap Add plugin, or share a plugin to BariStore from Files.",
+ "This plugin file is gone: remove it and add it again.": "This plugin file is gone: remove it and add it again.",
+ "Pending changes: add {0}. They take effect when you sign and install below.": "Pending changes: add {0}. They take effect when you sign and install below.",
+ "Removed.": "Removed.",
+ "That plugin is already gone.": "That plugin is already gone.",
+ "That plugin file is too big (64 MB at most).": "That plugin file is too big (64 MB at most).",
+ "A plugin you chose is gone: remove it and add it again.": "A plugin you chose is gone: remove it and add it again.",
+ "This app's main program cannot take a plugin load command: {0}": "This app's main program cannot take a plugin load command: {0}",
+ "The app's main program was not found.": "The app's main program was not found.",
+ "only a .dylib or .deb plugin can be added": "only a .dylib or .deb plugin can be added",
+ "{0} is not a Mach-O library": "{0} is not a Mach-O library",
+ "not a .deb file": "not a .deb file",
+ "this .deb has no data.tar member": "this .deb has no data.tar member",
+ "no .dylib was found in this .deb": "no .dylib was found in this .deb",
+ "this .deb cannot be read: {0}": "this .deb cannot be read: {0}"
 }

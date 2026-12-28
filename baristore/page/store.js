@@ -158,7 +158,7 @@ function freshOpts() {
   return { remove_extensions: !!S.settings.remove_extensions, increased_memory: !!S.settings.increased_memory,
            main_profile: mainProfileOn(), keep_id: S.settings.keep_id !== false, reuse_id: null, reuse_extensions: false,
            custom_id: "", bundle_id: "", app_name: "", workspace_note: "", use_cert_id: false, icon: "",
-           icon_url: "", extended_virtual_addressing: false };
+           icon_url: "", extended_virtual_addressing: false, plugins: [] };
 }
 /** The app of an install page: a store app, or an added IPA. */
 const pageApp = (p) => p.kind === "local" ? p.ipa : appOf(p.key);
@@ -186,6 +186,7 @@ function copyDefaults(app, p) {
   o.bundle_id = copy.options.bundle_id || "";
   o.icon = copy.options.icon || "";
   o.icon_url = o.icon ? "custom:" + o.icon : "";
+  o.plugins = Array.isArray(copy.options.plugins) ? [...copy.options.plugins] : [];
 }
 /** The version an app's page starts on: the newest stable one; a track's (nightly, beta) when no stable one is
  *  left that its developers do not mark (owner, 1.4.0: "if the newest stable is marked outdated, nightly"). */
@@ -385,7 +386,7 @@ function advancedHtml(app, p) {
         <div class="muted small">${o.icon ? t("Your picture") : t("The app's own")}</div></div>
         ${o.icon ? `<button class="get" onclick="const o = cur().opts; o.icon = ''; o.icon_url = ''; render()">${t("Reset")}</button>` : ""}
         <button class="get" onclick="choosePageIcon()">${t("Choose")}</button></div></div>
-    ${processorRows(p)}${appIds}</div>`;
+    ${pluginsRows(p)}${processorRows(p)}${appIds}</div>`;
 }
 /** Advanced, closed: what it holds in one line. */
 function advancedSummary(app, p) {
@@ -401,12 +402,52 @@ function advancedSummary(app, p) {
   if (p.opts.app_name) parts.push(t("Custom app name"));
   if (p.opts.workspace_note) parts.push(t("Workspace note"));
   if (p.opts.icon) parts.push(t("Your picture"));
+  if (p.opts.plugins?.length) parts.push(plural(p.opts.plugins.length, "plugin"));
   return parts.join(" · ");
 }
 function advanced(app, p) {
   return `<div class="card adv"><button aria-expanded="${!!p.adv}" class="li tap" onclick="toggleSection(this,'adv')">${sq("sliders", "#5B6478")}
       <div class="grow"><div class="b">${t("Advanced")}</div><div class="muted small ell">${esc(p.adv ? t("The defaults suit most apps.") : advancedSummary(app, p))}</div></div>
       ${ic("down", "chev flip" + (p.adv ? " up" : ""))}</button>${p.adv ? advancedHtml(app, p) : ""}</div>`;
+}
+/** Advanced › Injected plugins (like LCSign): the plugins chosen for this install, each with its
+ *  Remove, plus Add plugin. Choosing only marks it for this install; it takes effect when the app is
+ *  signed and installed below. A plugin whose file BariStore no longer has is marked gone. */
+function pluginsRows(p) {
+  const o = p.opts, all = S.plugins || [], byId = new Map(all.map((x) => [x.id, x]));
+  const rows = (o.plugins || []).map((id) => {
+    const pl = byId.get(id);
+    const title = pl ? pl.name : id;
+    const note = pl ? pl.dylibs.map((d) => d.name).join(", ")
+      : t("This plugin file is gone: remove it and add it again.");
+    return `<div class="li">${sq("puzzle", COLOURS.purple)}<div class="grow"><div class="ell" dir="auto">${esc(title)}</div>
+      <div class="muted small ell" dir="auto">${esc(note)}</div></div>
+      <button class="get" onclick="removePlugin(${JSON.stringify(id)})">${t("Remove")}</button></div>`;
+  }).join("");
+  const pending = (o.plugins || []).length
+    ? `<div class="muted small" style="margin-top:8px">${esc(t("Pending changes: add {0}. They take effect when you sign and install below.", plural((o.plugins || []).length, "plugin")))}</div>` : "";
+  return `${lab(t("Injected plugins"))}<div class="card ics">
+      ${rows || `<div class="li"><div class="grow"><div class="muted">${t("No plugins yet. Tap Add plugin, or share a plugin to BariStore from Files.")}</div></div></div>`}
+      <button class="li tap" onclick="addPlugin()">${sq("puzzle", COLOURS.purple)}<div class="grow"><div>${t("Add plugin")}</div>
+      <div class="muted small">${t("A .dylib or .deb plugin file.")}</div></div>${chev()}</button></div>${pending}`;
+}
+function addPlugin() {
+  const p = cur();
+  pickFile(".dylib,.deb,application/octet-stream", async (file) => {
+    try {
+      const r = await (await timed(T + "/api/upload-plugin?name=" + encodeURIComponent(file.name), { method: "POST", body: file }, 120000)).json();
+      if (!r.ok) { toast(r.message, true); return; }
+      await poll();
+      if (!(p.opts.plugins || []).includes(r.id)) p.opts.plugins = [...(p.opts.plugins || []), r.id];
+      render();
+    } catch (e) { toast("Sending failed.", true); }
+  }, "file");
+}
+function removePlugin(id) {
+  const p = cur();
+  p.opts.plugins = (p.opts.plugins || []).filter((x) => x !== id);
+  render();
+  act("plugin_remove", { id }).then((r) => { if (!r.ok) toast(r.message, true); poll(); });
 }
 /** Advanced › App icon › Choose: the picture shows at once and goes with the install. */
 function choosePageIcon() {
@@ -625,7 +666,7 @@ function installOpts(app, p) {
            main_profile: !!o.main_profile && !o.remove_extensions,
            keep_id: !!o.keep_id && !o.use_cert_id && !o.bundle_id,
            use_cert_id: !!o.use_cert_id, bundle_id: o.bundle_id, app_name: o.app_name, workspace_note: o.workspace_note,
-           extended_virtual_addressing: !!o.extended_virtual_addressing,
+           extended_virtual_addressing: !!o.extended_virtual_addressing, plugins: [...(o.plugins || [])],
            reuse_id: c?.custom ? "" : c?.id || "", custom_id: c?.custom ? o.custom_id.trim() : "",
            reuse_extensions: !!(o.reuse_extensions && extensionsToo(c, p)?.ok) };
 }

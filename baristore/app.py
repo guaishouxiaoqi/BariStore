@@ -11,7 +11,7 @@ import traceback
 import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 
-from . import VERSION, ashell, enterprise, held, home, http, install, lcapps, links, state, store, switch, texts
+from . import VERSION, ashell, enterprise, held, home, http, install, lcapps, links, plugins, state, store, switch, texts
 from .apple import anisette, gsa, portal as portal_mod
 from .device import jit, jsjit, services, session as session_mod
 from .install import Installed
@@ -426,7 +426,7 @@ class App:
                     "question": i["question"], "pairing_code": i["pairing_code"],
                     "pairing_waiting": i["pairing_waiting"], "settings": state.settings(), "installed": entries, "other_apps": other,
                     "updates": updates, "device_apps": i["device_apps"], "app_ids": i["app_ids"],
-                    "lc_links": lcapps.bookmarks(),
+                    "lc_links": lcapps.bookmarks(), "plugins": plugins.listed(),
                     "lc_apps": lcapps.with_updates(i["lc_apps"], i["catalog"]), "scripts": jsjit.listed(),
                     "self_update": i["self_update"], "updated": i["updated"],
                     "anisette_defaults": anisette.servers(),
@@ -1899,7 +1899,8 @@ class App:
                                opts.main_profile, opts.keep_id, opts.rename, opts.effects,
                                use_cert_id=opts.use_cert_id, app_name=opts.app_name,
                                workspace_note=opts.workspace_note, bundle_id=opts.bundle_id,
-                               extended_virtual_addressing=opts.extended_virtual_addressing)
+                               extended_virtual_addressing=opts.extended_virtual_addressing,
+                               plugins=opts.plugins)
         if not (opts.use_cert_id and job.enterprise is not None):
             reuse = replacing(e, reuse)
         done = self.sign_and_install(job, ipa_path, opts, reuse, e)
@@ -1992,7 +1993,8 @@ class App:
             opts = install.Options(opts.remove_extensions, opts.increased_memory, opts.icon, opts.copy,
                                    opts.main_profile, opts.keep_id, opts.rename, opts.effects,
                                    app_name=opts.app_name, workspace_note=opts.workspace_note,
-                                   extended_virtual_addressing=opts.extended_virtual_addressing)
+                                   extended_virtual_addressing=opts.extended_virtual_addressing,
+                                   plugins=opts.plugins)
         changed_id = job.enterprise is not None and (
             bool(opts.bundle_id and opts.bundle_id != entry.bundle_id) or
             bool(opts.use_cert_id and job.enterprise.one_app() and job.enterprise.app_id != entry.bundle_id))
@@ -2076,13 +2078,15 @@ class App:
                                    opts.keep_id, opts.rename, opts.effects, use_cert_id=opts.use_cert_id,
                                    app_name=opts.app_name, workspace_note=opts.workspace_note,
                                    bundle_id=opts.bundle_id,
-                                   extended_virtual_addressing=opts.extended_virtual_addressing)
+                                   extended_virtual_addressing=opts.extended_virtual_addressing,
+                                   plugins=opts.plugins)
         if pick == without:
             return install.Options(True, opts.increased_memory, opts.icon, opts.copy, keep_id=opts.keep_id,
                                    rename=opts.rename, effects=opts.effects, use_cert_id=opts.use_cert_id,
                                    app_name=opts.app_name,
                                    workspace_note=opts.workspace_note, bundle_id=opts.bundle_id,
-                                   extended_virtual_addressing=opts.extended_virtual_addressing)
+                                   extended_virtual_addressing=opts.extended_virtual_addressing,
+                                   plugins=opts.plugins)
         return None
 
     def _authorize_handoff(self, entry):
@@ -2649,7 +2653,8 @@ class App:
         return install.Options(current.remove_extensions, current.increased_memory, current.icon, current.copy,
                                current.main_profile, current.keep_id, current.rename, current.effects,
                                use_cert_id=use_cert_id, app_name=app_name, workspace_note=workspace_note,
-                               bundle_id=bundle_id, extended_virtual_addressing=extended_virtual_addressing)
+                               bundle_id=bundle_id, extended_virtual_addressing=extended_virtual_addressing,
+                               plugins=current.plugins)
 
     def update_app(self, bundle_id, expected=None, signing_options=None):
         """Installs the newer version over the app, keeping its App IDs,

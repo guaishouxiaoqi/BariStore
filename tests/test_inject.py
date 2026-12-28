@@ -1,0 +1,203 @@
+"""插件注入（实验版 1.6.27，参考 LCSign）：给 Mach-O 加加载命令、.dylib/.deb
+插件文件解析、插件存取、Options 透传、装进 IPA 后签名，以及上传接口。
+
+    python3 -I tests/test_inject.py"""
+import gzip
+import io
+import json
+import os
+import plistlib
+import struct
+import sys
+import tarfile
+import unittest
+import zipfile
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import helpers  # noqa: E402
+from helpers import blob_at, fat, identity, macho, make_ipa, scratch  # noqa: E402
+from baristore import install, plugins  # noqa: E402
+from baristore.sign import bundle, codesign, inject  # noqa: E402
+
+
+def info(identifier, exe):
+    return plistlib.dumps({"CFBundleIdentifier": identifier, "CFBundleExecutable": exe})
+
+
+def deb_fixture():
+    """A .deb (ar archive) whose data.tar.gz carries one .dylib, like
+    LCSign's DyKit-1.3.0-rootful.deb."""
+    payload = macho(0xC000)
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w") as tar:
+        for name, data in (("./var/mobile/Library/MobileSubstrate/DynamicLibraries/DyKit.dylib", payload),
+                           ("./etc/dykit.conf", b"on")):
+            member = tarfile.TarInfo(name)
+            member.size = len(data)
+            tar.addfile(member, io.BytesIO(data))
+
+    def member(name, data):
+        head = ("%-16s%-12d%-6d%-6d%-8d%-10d`\n" % (name, 0, 0, 0, 100644, len(data))).encode()
+        return head + data + (b"\n" if len(data) % 2 else b"")
+
+    return b"!<arch>\n" + member("debian-binary/", b"2.0\n") + \
+        member("data.tar.gz/", gzip.compress(buf.getvalue())) + member("control.tar.gz/", b"xx")
+
+
+def tiny_ipa():
+    d = scratch("inject")
+    src = os.path.join(d, "in.ipa")
+    make_ipa(src, [("Payload/A.app/Info.plist", info("com.a", "A"), 0o644),
+                   ("Payload/A.app/A", macho(0x8000), 0o755)])
+    return d, src
+
+
+class MachOCommands(unittest.TestCase):
+    def test_thin_gets_a_weak_load_and_an_rpath(self):
+        out = inject.add_load_commands(macho(0x8000), ["@rpath/DySkin.dylib"], ["@executable_path/Frameworks"])
+        self.assertEqual(inject.loaded_libraries(out), ["@rpath/DySkin.dylib", "@executable_path/Frameworks"])
+        self.assertEqual(inject.rpaths(out), ["@executable_path/Frameworks"])
+        thin = codesign.Thin(out, len(out))          # the signer can still parse it
+        self.assertEqual(thin.ncmds, 4)   # __TEXT, __LINKEDIT, the weak load, the rpath
+
+    def test_adding_twice_changes_nothing_the_second_time(self):
+        once = inject.add_load_commands(macho(0x8000), ["@rpath/A.dylib"], ["@executable_path/Frameworks"])
+        twice = inject.add_load_commands(once, ["@rpath/A.dylib"], ["@executable_path/Frameworks"])
+        self.assertEqual(twice, once)
+
+    def test_fat_gets_every_64bit_slice(self):
+        out = inject.add_load_commands(fat(macho(0x8000), macho(0x8000)), ["@rpath/A.dylib"], [])
+        count = struct.unpack_from(">I", out, 4)[0]
+        for i in range(count):
+            off, size = struct.unpack_from(">II", out, 8 + i * 20 + 8)
+            self.assertEqual(inject.loaded_libraries(out[off:off + size]), ["@rpath/A.dylib"])
+
+    def test_no_room_is_an_error_not_a_guess(self):
+        # A binary whose first section starts right after its load commands.
+        d = bytearray(macho(0x8000))
+        struct.pack_into("<I", d, 32 + 72 + 48, 32 + 224)   # __text offset: no padding left
+        with self.assertRaises(inject.InjectError):
+            inject.add_load_commands(bytes(d), ["@rpath/A.dylib"], [])
+
+
+class PluginFiles(unittest.TestCase):
+    def test_a_dylib_is_checked(self):
+        pairs = inject.plugin_dylibs("DySkin_v1.8.8.dylib", macho(0x8000))
+        self.assertEqual([n for n, _ in pairs], ["DySkin_v1.8.8.dylib"])
+        with self.assertRaises(inject.InjectError):
+            inject.plugin_dylibs("nope.dylib", b"not a library")
+        with self.assertRaises(inject.InjectError):
+            inject.plugin_dylibs("nope.zip", macho(0x8000))
+
+    def test_a_deb_gives_up_its_dylibs(self):
+        pairs = inject.plugin_dylibs("DyKit-1.3.0-rootful.deb", deb_fixture())
+        self.assertEqual([n for n, _ in pairs], ["DyKit.dylib"])
+        with self.assertRaises(inject.InjectError):
+            inject.plugin_dylibs("empty.deb", b"!<arch>\nnothing here")
+
+    def test_saved_plugins_keep_their_original_names(self):
+        saved = plugins.save("DySkin_v1.8.8.dylib", macho(0xC000))
+        self.assertEqual(saved["kind"], "dylib")
+        self.assertEqual(saved["dylibs"][0]["name"], "DySkin_v1.8.8.dylib")
+        self.assertEqual([n for n, _ in plugins.dylibs_for([saved["id"]])], ["DySkin_v1.8.8.dylib"])
+        deb = plugins.save("DyKit-1.3.0-rootful.deb", deb_fixture())
+        self.assertEqual(deb["kind"], "deb")
+        self.assertEqual([n for n, _ in plugins.dylibs_for([deb["id"]])], ["DyKit.dylib"])
+        self.assertTrue(plugins.remove(deb["id"]))
+        self.assertFalse(os.path.exists(plugins.plugin_path(deb["id"])))
+        with self.assertRaises(inject.InjectError):      # a chosen plugin that is gone
+            plugins.dylibs_for([deb["id"]])
+
+    def test_ids_are_cleaned(self):
+        self.assertEqual(plugins.clean_ids(["plugin-a.dylib", "../evil", "plugin-a.dylib", 3]),
+                         ["plugin-a.dylib"])
+
+
+class OptionsCarry(unittest.TestCase):
+    def test_plugins_round_trip_and_old_records_stay_clean(self):
+        opts = install.Options(plugins=["plugin-a.dylib"])
+        self.assertEqual(install.Options.of(opts.json()).plugins, ["plugin-a.dylib"])
+        self.assertNotIn("plugins", install.Options().json())
+        entry = install.Installed(options=opts)
+        self.assertEqual(entry.signing_options().plugins, ["plugin-a.dylib"])
+
+
+class SignedIPA(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.id, _, _ = identity()
+
+    def sign(self, ipa, main, out):
+        plan = bundle.Plan(self.id, {main.dir: bundle.Signing(
+            "com.a.T", b"profile", {"application-identifier": "T.com.a.T"})})
+        packing = bundle.sign(ipa, plan, out)
+        ipa.write(packing)
+
+    def test_a_plugin_is_injected_signed_and_sealed(self):
+        saved = plugins.save("DySkin_v1.8.8.dylib", macho(0xC000))
+        d, src = tiny_ipa()
+        ipa, main = install.read_ipa(src, install.Options(plugins=[saved["id"]]), "TEAMID1234",
+                                     lambda *a: None, lambda *a: None)
+        exe = main.dir + "/" + main.executable
+        self.assertEqual(inject.loaded_libraries(ipa.files[exe].data),
+                         ["@rpath/DySkin_v1.8.8.dylib", "@executable_path/Frameworks"])
+        self.assertIn(main.dir + "/Frameworks/DySkin_v1.8.8.dylib", ipa.files)
+        out = os.path.join(d, "out.ipa")
+        self.sign(ipa, main, out)
+        with zipfile.ZipFile(out) as z:
+            signed_exe = z.read(exe)
+            signed_plugin = z.read(main.dir + "/Frameworks/DySkin_v1.8.8.dylib")
+            self.assertEqual(inject.loaded_libraries(signed_exe),
+                             ["@rpath/DySkin_v1.8.8.dylib", "@executable_path/Frameworks"])
+            self.assertIsNotNone(blob_at(signed_exe, 0))
+            self.assertIsNotNone(blob_at(signed_plugin, 0))
+            sealed = plistlib.loads(z.read(main.dir + "/_CodeSignature/CodeResources"))
+            self.assertIn("Frameworks/DySkin_v1.8.8.dylib", sealed["files2"])
+
+    def test_without_plugins_nothing_changes(self):
+        _, src = tiny_ipa()
+        ipa, main = install.read_ipa(src, install.Options(), "TEAMID1234",
+                                     lambda *a: None, lambda *a: None)
+        self.assertEqual(inject.loaded_libraries(ipa.files[main.dir + "/" + main.executable].data), [])
+
+    def test_a_missing_plugin_file_stops_the_install(self):
+        _, src = tiny_ipa()
+        with self.assertRaises(Exception):
+            install.read_ipa(src, install.Options(plugins=["plugin-deadbeef.dylib"]), "TEAMID1234",
+                             lambda *a: None, lambda *a: None)
+
+
+class UploadRoute(unittest.TestCase):
+    def test_upload_plugin_and_remove(self):
+        from baristore import app as app_mod, web
+        import http.client, socket, threading
+        port_holder = {}
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            port_holder["port"] = s.getsockname()[1]
+        server_app = app_mod.App()
+        w = web.Web(server_app, port_holder["port"], "a" * 32, lambda: None)
+        w.start()
+        try:
+            def call(method, path, body=None):
+                c = http.client.HTTPConnection("127.0.0.1", port_holder["port"], timeout=30)
+                c.request(method, path, body=body, headers={"Host": "127.0.0.1:%d" % port_holder["port"]})
+                r = c.getresponse()
+                data = r.read()
+                c.close()
+                return json.loads(data)
+
+            up = call("POST", "/%s/api/upload-plugin?name=DySkin.dylib" % ("a" * 32), macho(0xC000))
+            self.assertTrue(up["ok"], up)
+            self.assertEqual(up["dylibs"][0]["name"], "DySkin.dylib")
+            bad = call("POST", "/%s/api/upload-plugin?name=nope.zip" % ("a" * 32), macho(0x8000))
+            self.assertFalse(bad["ok"])
+            gone = call("POST", "/%s/api/action" % ("a" * 32),
+                        json.dumps({"action": "plugin_remove", "id": up["id"]}).encode())
+            self.assertTrue(gone["ok"], gone)
+            self.assertFalse(os.path.exists(plugins.plugin_path(up["id"])))
+        finally:
+            w.stop()
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -20,11 +20,11 @@ import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import BRANCH, REPOSITORY, ashell, bridge as bridge_mod, icons, install, links, state, store, switch
+from . import BRANCH, REPOSITORY, ashell, bridge as bridge_mod, icons, install, links, plugins, state, store, switch
 from .apple import anisette
 from .device import session as session_mod
 from .log import line as log
-from .sign import bundle
+from .sign import bundle, inject
 
 HEAD_WAIT = 15      # a request's head must come this soon (browsers open connections ahead of need)
 BODY_WAIT = 60      # an upload that sends nothing for this long has stopped
@@ -227,6 +227,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(self._part(urllib.parse.parse_qs(query)))
             except (OSError, ValueError, KeyError, IndexError):
                 return self._json({"ok": False, "message": "Sending failed."})
+        if route.startswith("/api/upload-plugin"):
+            return self._json(self._upload_plugin(urllib.parse.parse_qs(query)))
         if route.startswith("/api/upload"):
             return self._json(self._upload())
         if route == "/api/picture":
@@ -274,6 +276,27 @@ class Handler(BaseHTTPRequestHandler):
                 request = None
             return self._json(action(app, request if isinstance(request, dict) else {}, self.server.web))
         self._send(404)
+
+    def _upload_plugin(self, q):
+        """Add plugin: the page sends one .dylib/.deb file's bytes as the body
+        (?name= its file name). It is validated and kept under plugins/; the
+        install itself picks it by id (install.Options.plugins)."""
+        n = int(self.headers.get("Content-Length") or 0)
+        if n <= 0:
+            return {"ok": False, "message": "The file is empty."}
+        if n > plugins.MOST:
+            return {"ok": False, "message": "That plugin file is too big (64 MB at most)."}
+        name = (q.get("name") or [""])[0]
+        self.connection.settimeout(BODY_WAIT)
+        data = self.rfile.read(n) if n else b""
+        if len(data) != n:
+            return {"ok": False, "message": "Sending stopped before the end."}
+        try:
+            return {"ok": True, **plugins.save(name, data)}
+        except inject.InjectError as e:
+            return {"ok": False, "message": str(e)}
+        except OSError:
+            return {"ok": False, "message": "Cannot save the file (is the device full?)."}
 
     def _upload(self):
         """Add IPA: the page sends the file's bytes as the request body. They
@@ -609,7 +632,8 @@ def _options(r):
                            rename=_s(r, "rename"),
                            use_cert_id=r.get("use_cert_id") is True, app_name=_s(r, "app_name"),
                            workspace_note=_s(r, "workspace_note"), bundle_id=_s(r, "bundle_id"),
-                           extended_virtual_addressing=r.get("extended_virtual_addressing") is True)
+                           extended_virtual_addressing=r.get("extended_virtual_addressing") is True,
+                           plugins=r.get("plugins") if isinstance(r.get("plugins"), list) else None)
 
 
 # The actions the log has no use for: those that read, poll or follow the page, and those that start a task, whose
@@ -620,7 +644,7 @@ QUIET = frozenset((
     "catalog_refresh", "copy", "dismiss", "wait_check", "link_done", "open_link", "open_shortcuts", "clashmi_profile",
     "pair", "login", "reauthenticate", "sources_import", "install", "install_local", "ipa_fetch", "lc_install", "lc_install_local",
     "shortcut_resume",
-    "sign_again", "refresh", "refresh_all", "delete", "jit", "add_home", "import_cellular_shortcut", "update_app", "update_all", "update", "place_pairing",
+    "sign_again", "refresh", "refresh_all", "delete", "jit", "add_home", "plugin_remove", "import_cellular_shortcut", "update_app", "update_all", "update", "place_pairing",
     "revoke_certificate", "export_certificate", "import_certificate", "lc_certificate",
     "extended_virtual_addressing_profile"))
 BUSY = "BariStore is busy with another task: try again once it ends."
@@ -721,6 +745,8 @@ def action(app, r, web):
             return ok()
         if name == "shortcut_resume":
             return ok(app.shortcut_resume(_s(r, "task_id"), _int(r, "stage_id")))
+        if name == "plugin_remove":
+            return ok("Removed." if plugins.remove(_s(r, "id")) else "That plugin is already gone.")
         if name == "dismiss":
             app.dismiss_task()
             return ok()
