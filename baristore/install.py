@@ -97,7 +97,10 @@ class Options:
                  keep_id=False, rename="", effects=None, use_cert_id=False, app_name="", workspace_note="",
                  bundle_id="", extended_virtual_addressing=False, plugins=None):
         self.remove_extensions, self.increased_memory, self.icon = remove_extensions, increased_memory, icon
-        self.rename = clean_name(rename)
+        # One custom name (1.6.28): app_name is it, written to both CFBundleName and
+        # CFBundleDisplayName. `rename` is only read from old records, as app_name
+        # when app_name is empty, and never written back (see json()).
+        self.rename = ""
         self.effects = dict(effects) if isinstance(effects, dict) else {}
         self.copy = copy if copy in LIVECONTAINER_COPIES else ""
         self.main_profile = main_profile
@@ -107,13 +110,18 @@ class Options:
         self.use_cert_id = use_cert_id is True and not self.bundle_id
         self.keep_id = keep_id is True and not self.use_cert_id and not self.bundle_id
         self.app_name, self.workspace_note = clean(app_name, 80), clean(workspace_note, 160)
+        if not self.app_name and rename:
+            try:
+                self.app_name = clean_name(rename)
+            except ValueError:
+                pass
         self.extended_virtual_addressing = extended_virtual_addressing is True
         self.plugins = plugins_mod.clean_ids(plugins)
 
     def json(self):
         return {"remove_extensions": self.remove_extensions, "increased_memory": self.increased_memory,
                 "icon": self.icon, "copy": self.copy, "main_profile": self.main_profile, "keep_id": self.keep_id,
-                "rename": self.rename, **({"effects": self.effects} if self.effects else {}),
+                **({"effects": self.effects} if self.effects else {}),
                 "use_cert_id": self.use_cert_id, "app_name": self.app_name, "workspace_note": self.workspace_note,
                 "bundle_id": self.bundle_id,
                 "extended_virtual_addressing": self.extended_virtual_addressing,
@@ -573,9 +581,7 @@ def read_ipa(ipa_path, opts, team, status, progress):
     if opts.effects:
         from . import modules
         modules.apply_resources(ipa, main, opts)
-    if opts.rename:
-        bundle.rename_app(ipa, main, opts.rename)
-    if opts.app_name:
+    if opts.app_name:      # the one custom name: internal and display name together
         ipa.rename_app(main, opts.app_name)
     if opts.icon:
         picture = icons.custom_icon(opts.icon)

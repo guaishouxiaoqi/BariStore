@@ -127,7 +127,7 @@ class Modules(unittest.TestCase):
         plan = self.m.plan(selected, MID)
         request = dict(processors=selected, approval=plan)
         opts = b.approved_options(self.m, request, install.Options(rename="User"), MID)
-        self.assertEqual(opts.rename, "First")
+        self.assertEqual(opts.app_name, "First")
         for enabled in [False, True]:
             self.req("master", value=enabled)
             with self.assertRaises(ValueError):
@@ -142,7 +142,7 @@ class Modules(unittest.TestCase):
         self.assertTrue(response["ok"])
         req = json.loads(json.dumps(dict(processors=selected, approval=response["plan"])))
         opts = b.approved_options(self.m, req, install.Options(), MID)
-        self.assertEqual(opts.rename, "First")
+        self.assertEqual(opts.app_name, "First")
         req["approval"]["changes"]["rename"] = "Tampered"
         with self.assertRaises(ValueError):
             b.approved_options(self.m, req, install.Options(), MID)
@@ -345,7 +345,7 @@ class Modules(unittest.TestCase):
         selected = [dict(id=MID, values=dict(rename=1))]
         plan = self.m.plan(selected, OTHER, origin)
         review = dict(processors=selected, approval=plan, origin=origin)
-        self.assertEqual(b.approved_options(self.m, review, install.Options(), OTHER, origin).rename, "First")
+        self.assertEqual(b.approved_options(self.m, review, install.Options(), OTHER, origin).app_name, "First")
         for key, bid in [("", OTHER), ("module:"+OTHER+":"+OTHER, OTHER), (origin, MID)]:
             with self.assertRaises(ValueError):
                 b.approved_options(self.m, review, install.Options(), bid, key)
@@ -504,15 +504,15 @@ class Modules(unittest.TestCase):
                                (root+"tr.lproj/InfoPlist.strings",plistlib.dumps(dict(other="x")),0o644)])
         opts=install.Options(rename="Yeni ✨")
         ipa,main=install.read_ipa(path,opts,"T",lambda *a:None,lambda *a:None)
-        self.assertEqual(main.name,opts.rename)
-        self.assertEqual(install.Options.of(opts.json()).rename,main.name)
+        self.assertEqual(main.name,opts.app_name)
+        self.assertEqual(install.Options.of(opts.json()).app_name,main.name)
         out=state.path("out.ipa")
         plan=bundle.Plan(helpers.identity()[0],{main.dir:bundle.Signing(MID,b"profile",{})})
         ipa.write(bundle.sign(ipa,plan,out))
-        self.assertEqual(bundle.peek(out).name,opts.rename)
+        self.assertEqual(bundle.peek(out).name,opts.app_name)
         with zipfile.ZipFile(out) as z:
-            self.assertIn(opts.rename,z.read(root+"en.lproj/InfoPlist.strings").decode())
-            self.assertEqual(plistlib.loads(z.read(root+"tr.lproj/InfoPlist.strings"))["CFBundleDisplayName"],opts.rename)
+            self.assertIn(opts.app_name,z.read(root+"en.lproj/InfoPlist.strings").decode())
+            self.assertEqual(plistlib.loads(z.read(root+"tr.lproj/InfoPlist.strings"))["CFBundleDisplayName"],opts.app_name)
         self.assertEqual(bundle.peek(path).name,"A")
 
     def test_zip64_lengths(self):

@@ -751,6 +751,10 @@ def approved_options(manager, req, opts, original, origin=""):
                 write(path(mid, "approved", token + ".json"), record_data)
                 opts.effects[k] = [mid, token]
             else:
+                if k == "rename":
+                    # 1.6.28 起只有一个自定义名称：模块处理器的 rename 也写 app_name，
+                    # 这样安装时统一写入 CFBundleName、CFBundleDisplayName 和本地化名称。
+                    k = "app_name"
                 setattr(opts, k, v)
     return opts
 

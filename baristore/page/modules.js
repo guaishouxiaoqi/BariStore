@@ -219,13 +219,6 @@ function moduleOffer(a){
   }});
 }
 
-function renameApp(){
-  const p=cur(), o=p.opts;
-  let name="";
-  ask({title:t("Rename App"),html:`<input id="renameField" class="field" maxlength="80" value="${esc(o.rename||"")}" placeholder="${esc(pageApp(p).name)}">`,
-    ok:t("Done"),check:()=>{name=document.getElementById("renameField").value.trim();return true;},
-    run:()=>{o.rename=name;render();},other:o.rename?{label:t("Reset"),run:()=>{o.rename="";render();}}:null});
-}
 const moduleOrigin = app => app?.module ? app.key : "";
 const moduleApplies = (r,app) => (!r.manifest.targets||r.manifest.targets.includes(app.bundle_id)) &&
   (!r.manifest.ownAppsOnly || (hasFeature(r,"featured") && r.offers.some(a=>a.key===moduleOrigin(app)&&a.bundle_id===app.bundle_id)));

@@ -2124,8 +2124,8 @@ class App:
         entry.ids, entry.increased_memory = prepared.ids, prepared.increased_memory
         entry.profile_groups = getattr(prepared, "profile_groups", {})
         entry.jit_requests, entry.jit_read = prepared.requests, True
-        if opts.rename:
-            entry.name = opts.rename
+        if opts.app_name:
+            entry.name = opts.app_name
         entry.team, entry.expires, entry.custom_icon, entry.options = job.team.id, prepared.expires, opts.icon, opts
         return Ready(entry, prepared, opts, new, moved)
 

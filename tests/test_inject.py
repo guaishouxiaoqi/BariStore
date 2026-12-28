@@ -199,5 +199,53 @@ class UploadRoute(unittest.TestCase):
             w.stop()
 
 
+class OneCustomName(unittest.TestCase):
+    """1.6.28: the two rename entries are one. app_name is the only custom name;
+    an old record's rename still works, as app_name, and is not written back."""
+
+    def test_old_rename_becomes_app_name(self):
+        opts = install.Options.of({"rename": "旧名字", "app_name": ""})
+        self.assertEqual(opts.app_name, "旧名字")
+        self.assertNotIn("rename", opts.json())
+        self.assertEqual(opts.json()["app_name"], "旧名字")
+
+    def test_app_name_wins_when_both_are_saved(self):
+        opts = install.Options.of({"rename": "旧", "app_name": "新名字"})
+        self.assertEqual(opts.app_name, "新名字")
+
+    def test_a_refresh_keeps_the_old_custom_name(self):
+        entry = install.Installed(options=install.Options.of({"rename": "旧名字"}))
+        self.assertEqual(entry.signing_options().app_name, "旧名字")
+
+    def test_the_page_has_only_the_edit_app_name_entry(self):
+        folder = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "baristore", "page")
+        page = "\n".join(open(os.path.join(folder, n), encoding="utf-8").read()
+                          for n in sorted(os.listdir(folder)))
+        self.assertNotIn('navRow("renameApp()"', page)       # the advanced row is gone
+        self.assertNotIn("function renameApp(", page)        # its dialog is gone
+        self.assertNotIn("renameField", page)
+        self.assertIn("editAppName(p)", page)                # the top entry stays
+        src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "baristore", "modules.py"),
+                   encoding="utf-8").read()
+        self.assertIn("renameChoices", src)                  # modules' own rename processor stays
+
+    def test_read_ipa_writes_both_names_from_app_name(self):
+        d = scratch("onename")
+        src = os.path.join(d, "in.ipa")
+        make_ipa(src, [("Payload/A.app/Info.plist",
+                        plistlib.dumps({"CFBundleIdentifier": "com.a", "CFBundleExecutable": "A",
+                                        "CFBundleName": "Old", "CFBundleDisplayName": "Old"}), 0o644),
+                       ("Payload/A.app/A", macho(0x8000), 0o755),
+                       ("Payload/A.app/en.lproj/InfoPlist.strings",
+                        plistlib.dumps({"CFBundleName": "Old", "CFBundleDisplayName": "Old"},
+                                       fmt=plistlib.FMT_BINARY), 0o644)])
+        ipa, main = install.read_ipa(src, install.Options.of({"rename": "新名字"}), "TEAMID1234",
+                                     lambda *a: None, lambda *a: None)
+        info = plistlib.loads(ipa.files[main.dir + "/Info.plist"].data)
+        self.assertEqual((info["CFBundleName"], info["CFBundleDisplayName"]), ("新名字", "新名字"))
+        local = plistlib.loads(ipa.files[main.dir + "/en.lproj/InfoPlist.strings"].data)
+        self.assertEqual((local["CFBundleName"], local["CFBundleDisplayName"]), ("新名字", "新名字"))
+
+
 if __name__ == "__main__":
     unittest.main()

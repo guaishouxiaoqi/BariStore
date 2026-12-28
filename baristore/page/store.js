@@ -176,11 +176,10 @@ function copyDefaults(app, p) {
   const copy = c?.replace && (S.installed || []).find((i) => i.bundle_id === c.id);
   if (!copy) return;
   const o = p.opts;
-  o.rename = copy.options.rename || "";
+  o.app_name = copy.options.app_name || copy.options.rename || "";
   o.increased_memory = !!(copy.options.increased_memory || copy.increased_memory);
   o.remove_extensions = !!copy.options.remove_extensions;
   o.main_profile = !!copy.options.main_profile;
-  o.app_name = copy.options.app_name || "";
   o.workspace_note = copy.workspace_note || copy.options.workspace_note || "";
   o.extended_virtual_addressing = !!copy.options.extended_virtual_addressing;
   o.bundle_id = copy.options.bundle_id || "";
@@ -376,7 +375,6 @@ function advancedHtml(app, p) {
       ${!S.setup.signed_in || info?.state === "ok" && !info.extensions ? "" : toggleRow("opt:main_profile", t("Use main profile"),
         t("Its extensions use the app's App ID and profile: one App ID for all. A few extensions may not work."),
         o.main_profile && !o.remove_extensions, o.remove_extensions, sq("idc", COLOURS.blue))}
-      ${navRow("renameApp()", sq("idc", COLOURS.indigo), t("Rename App"), esc(o.rename || app.name))}
       ${toggleRow("opt:increased_memory",t("Increased Memory Limit"),t("More memory for emulators and LiveContainer, where the device supports it."),
         o.increased_memory, !S.setup.signed_in && !S.setup.enterprise.some(c=>c.memory && c.expires*1000>Date.now()) && !o.increased_memory, sq("cpu",COLOURS.orange))}
       ${!S.setup.enterprise.length ? "" : toggleRow("opt:keep_id", t("Keep original ID"),
@@ -662,7 +660,7 @@ function installOpts(app, p) {
     toast("Type a custom App ID such as com.example.app.", true);
     return null;
   }
-  return { rename: o.rename || "", processors: installSelection(p), remove_extensions: o.remove_extensions, increased_memory: o.increased_memory, icon: o.icon,
+  return { processors: installSelection(p), remove_extensions: o.remove_extensions, increased_memory: o.increased_memory, icon: o.icon,
            main_profile: !!o.main_profile && !o.remove_extensions,
            keep_id: !!o.keep_id && !o.use_cert_id && !o.bundle_id,
            use_cert_id: !!o.use_cert_id, bundle_id: o.bundle_id, app_name: o.app_name, workspace_note: o.workspace_note,
