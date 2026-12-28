@@ -1087,5 +1087,6 @@
  "this .deb has no data.tar member": "这个 .deb 里没有 data.tar 数据包",
  "no .dylib was found in this .deb": "这个 .deb 里没有找到 .dylib",
  "this .deb cannot be read: {0}": "这个 .deb 读不了：{0}",
- "{0} plugin": "{0} 个插件"
+ "{0} plugin": "{0} 个插件",
+ "{0} needs {1}, which this device does not have: the app would quit on launch": "{0} 需要 {1}，但这台设备上没有这个库：App 打开就会闪退"
 }

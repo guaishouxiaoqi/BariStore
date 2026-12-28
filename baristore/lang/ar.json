@@ -1201,5 +1201,6 @@
  "not a .deb file": "not a .deb file",
  "this .deb has no data.tar member": "this .deb has no data.tar member",
  "no .dylib was found in this .deb": "no .dylib was found in this .deb",
- "this .deb cannot be read: {0}": "this .deb cannot be read: {0}"
+ "this .deb cannot be read: {0}": "this .deb cannot be read: {0}",
+ "{0} needs {1}, which this device does not have: the app would quit on launch": "{0} needs {1}, which this device does not have: the app would quit on launch"
 }

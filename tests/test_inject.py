@@ -111,6 +111,38 @@ class PluginFiles(unittest.TestCase):
         self.assertEqual(plugins.clean_ids(["plugin-a.dylib", "../evil", "plugin-a.dylib", 3]),
                          ["plugin-a.dylib"])
 
+    def test_a_plugin_with_a_missing_strong_dependency_is_rejected(self):
+        # 1.6.29: PrisonFLEX 这类越狱插件强依赖 @rpath/CydiaSubstrate，
+        # 未越狱侧载环境里没有这个库，dyld 启动时直接终止进程（打开闪退）。
+        # 主程序那条弱加载只保护插件本身，保护不了插件内部的强依赖，
+        # 所以在保存/注入时就拦下并明确报错，而不是装进去再闪退。
+        def with_dep(path, weak=False):
+            base = bytearray(macho(0x8000))
+            raw = path.encode()
+            size = (24 + len(raw) + 1 + 7) & ~7
+            cmd = struct.pack("<IIIIII", 0x80000018 if weak else 0xC, size, 24, 0, 0, 0) + raw + b"\0"
+            cmd += b"\0" * (size - len(cmd))
+            at = 32 + struct.unpack_from("<I", base, 20)[0]
+            base[at:at + size] = cmd
+            struct.pack_into("<II", base, 16, struct.unpack_from("<I", base, 16)[0] + 1,
+                             struct.unpack_from("<I", base, 20)[0] + size)
+            return bytes(base)
+
+        # 强依赖系统库：放行。弱依赖缺失库：dyld 不终止，也放行。
+        self.assertEqual(inject.plugin_dylibs("A.dylib", with_dep("/usr/lib/libobjc.A.dylib"))[0][0], "A.dylib")
+        self.assertEqual(inject.plugin_dylibs(
+            "A.dylib", with_dep("@rpath/CydiaSubstrate.framework/CydiaSubstrate", weak=True))[0][0], "A.dylib")
+        # 强依赖设备上不存在的库：拦截（上传保存走 plugins.save 同样会拦）。
+        with self.assertRaises(inject.InjectError):
+            inject.plugin_dylibs("PrisonFLEX.dylib", with_dep("@rpath/CydiaSubstrate.framework/CydiaSubstrate"))
+        with self.assertRaises(inject.InjectError):
+            plugins.save("PrisonFLEX.dylib", with_dep("@rpath/CydiaSubstrate.framework/CydiaSubstrate"))
+        # 同批一起注入的库不算缺失。
+        a = with_dep("@rpath/B.dylib")
+        self.assertEqual(inject.missing_strong_deps([("A.dylib", a), ("B.dylib", macho(0x8000))]), [])
+        self.assertEqual(inject.missing_strong_deps([("A.dylib", a)]),
+                         [("A.dylib", "@rpath/B.dylib")])
+
 
 class OptionsCarry(unittest.TestCase):
     def test_plugins_round_trip_and_old_records_stay_clean(self):

@@ -7,6 +7,12 @@
 
 加命令只能用 load commands 之后、第一个 section 之前的那段零填充空间：
 空间不够时明确报错，不猜测、不搬移后面的数据。
+
+插件自身的强依赖（LC_LOAD_DYLIB）如果指向设备上不存在的库（例如越狱
+插件 PrisonFLEX 强依赖的 @rpath/CydiaSubstrate.framework/CydiaSubstrate），
+dyld 会在启动时直接终止进程——主程序那条弱加载只保护插件本身，
+保护不了插件内部的强依赖。这类插件在保存和注入时明确报错，不装进去
+再让 App 闪退（1.6.29）。
 """
 
 import io
@@ -17,8 +23,14 @@ from . import codesign
 
 LC_LOAD_WEAK_DYLIB = 0x80000018
 LC_RPATH = 0x8000001C
+LC_LOAD_DYLIB = 0xC
 
 _LOAD_CMDS = (0xC, LC_LOAD_WEAK_DYLIB, 0x18 | 0x80000000)   # LC_LOAD_DYLIB 及其弱加载写法
+# 插件强依赖里这些是运行时必然存在的系统库/框架，其余（@rpath/、/var/jb/ 等）视为缺失。
+_SYSTEM_PREFIXES = ("/usr/lib/", "/System/Library/")
+# 同批一起注入的库按文件名匹配（含叶子名）算已带；单独的 CydiaSubstrate 名字不放行，
+# 因为侧载 App 的 Frameworks 里并没有这个库，dyld 仍会找不到。
+_SUBSTRATE_NAMES = {"cydiasubstrate", "ellekit", "libsubstrate", "substrate"}
 
 
 class InjectError(Exception):
@@ -188,7 +200,7 @@ def deb_dylibs(data):
 
 def plugin_dylibs(name, data):
     """上传的插件文件（.dylib 或 .deb）解出的 [(文件名, 字节)]，并校验每个
-    .dylib 确实是 Mach-O。"""
+    .dylib 确实是 Mach-O，且没有指向设备上不存在库的强依赖。"""
     lower = name.lower()
     if lower.endswith(".dylib"):
         pairs = [(name.rsplit("/", 1)[-1], data)]
@@ -199,4 +211,59 @@ def plugin_dylibs(name, data):
     for base, blob in pairs:
         if not codesign.is_macho(blob):
             raise InjectError("%s is not a Mach-O library" % base)
+    check_plugin_deps(pairs)
     return pairs
+
+
+def _strong_deps(data):
+    """一个 Mach-O（thin 或 fat 的每个 64 位 slice）里 LC_LOAD_DYLIB 强依赖的路径集合。
+    弱加载（LC_LOAD_WEAK_DYLIB）不在内：缺了它 dyld 不会终止进程。"""
+    out = set()
+    pieces = []
+    if data[:4] == b"\xca\xfe\xba\xbe":
+        for _, _, off, size, _ in codesign.fat_slices(data):
+            piece = data[off:off + size]
+            if piece[:4] == codesign.THIN:
+                pieces.append(piece)
+    elif data[:4] == codesign.THIN:
+        pieces.append(data)
+    for piece in pieces:
+        try:
+            _, _, _, cmds = _thin_commands(piece)
+        except InjectError:
+            continue
+        for cmd, text in cmds:
+            if cmd == LC_LOAD_DYLIB and text:
+                out.add(text)
+    return out
+
+
+def missing_strong_deps(pairs):
+    """[(文件名, 字节)] 这批插件里，强依赖了设备上不存在的库的插件名单。
+    返回 [(文件名, 缺失的库路径)]。系统库（/usr/lib/、/System/Library/）
+    不算缺失；同批一起注入的库按文件名/叶子名匹配上才算已带——单独的
+    CydiaSubstrate 名字不放行，因为侧载环境里并没有这个库（PrisonFLEX
+    正是因此启动即被 dyld 终止）。其余 @rpath/、/var/jb/ 等路径同样
+    视为缺失，在这里拦下。"""
+    have = {base.rsplit("/", 1)[-1].casefold() for base, _ in pairs}
+    have_stems = {h[:-len(".dylib")] if h.endswith(".dylib") else h for h in have}
+    have |= have_stems | _SUBSTRATE_NAMES.intersection(have_stems)
+    missing = []
+    for base, blob in pairs:
+        for dep in sorted(_strong_deps(blob)):
+            if dep.startswith(_SYSTEM_PREFIXES):
+                continue
+            leaf = dep.rsplit("/", 1)[-1].casefold()
+            stem = leaf[:-len(".dylib")] if leaf.endswith(".dylib") else leaf
+            if leaf in have or stem in have or dep.casefold() in have:
+                continue
+            missing.append((base, dep))
+    return missing
+
+
+def check_plugin_deps(pairs):
+    """这批插件有缺失的强依赖时明确报错（安装页和保存插件时都走这里）。"""
+    missing = missing_strong_deps(pairs)
+    if missing:
+        base, dep = missing[0]
+        raise InjectError("%s needs %s, which this device does not have: the app would quit on launch" % (base, dep))
