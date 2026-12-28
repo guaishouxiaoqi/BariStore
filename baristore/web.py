@@ -645,7 +645,7 @@ QUIET = frozenset((
     "shortcut_resume",
     "sign_again", "refresh", "refresh_all", "delete", "jit", "add_home", "plugin_remove", "import_cellular_shortcut", "update_app", "update_all", "update", "place_pairing",
     "revoke_certificate", "export_certificate", "import_certificate", "lc_certificate",
-    "extended_virtual_addressing_profile"))
+    "extended_virtual_addressing_profile", "export_signed_ipa", "install_signed_again"))
 BUSY = "BariStore is busy with another task: try again once it ends."
 
 
@@ -817,6 +817,12 @@ def action(app, r, web):
             bid = _s(r, "bundle_id")
             changes = r.get("signing_options")
             return started("Signing %s again" % _s(r, "name"), lambda a: a.sign_again(bid, changes))
+        if name == "install_signed_again":
+            bid = _s(r, "bundle_id")
+            return started("Installing %s" % _s(r, "name"), lambda a: a.install_signed_again(bid),
+                           {"action": "install_signed_again", "bundle_id": bid, "name": _s(r, "name")})
+        if name == "export_signed_ipa":
+            return ok(app.export_signed_ipa(_s(r, "bundle_id")))
         if name == "save_records":
             return started("Saving", lambda a: a.save_records(), renew=False)
         if name == "clear_offline":

@@ -404,6 +404,9 @@ class App:
             d["signer"] = e.cert_serial if e.cert_serial in serials else ""
             d["icon_url"] = e.shown_icon()
             d["ipa"] = os.path.isfile(e.ipa_path)
+            kept = install.kept_signed(e)
+            d["signed_kept"] = bool(kept)
+            d["signed_name"] = os.path.basename(kept) if kept else ""
             d["jit_auto"] = jit.choose(e.name, e.bundle_id, e.jit_requests, self.facts, read=e.jit_read)
             entries.append(d)
         with self.lock:
@@ -2123,6 +2126,7 @@ class App:
         entry.bundle_id, entry.kind, entry.cert_serial = prepared.main_id, prepared.kind, prepared.cert_serial
         entry.ids, entry.increased_memory = prepared.ids, prepared.increased_memory
         entry.profile_groups = getattr(prepared, "profile_groups", {})
+        entry.signed_ipa = getattr(prepared, "signed_name", "") or ""
         entry.jit_requests, entry.jit_read = prepared.requests, True
         if opts.app_name:
             entry.name = opts.app_name
@@ -2131,7 +2135,11 @@ class App:
 
     def held(self, ready):
         """A Ready kept while others are signed: its signed IPA in a file of
-        its own (the next signing writes signed.ipa again)."""
+        its own (the next signing writes signed.ipa again). Since 1.6.30 a
+        kept signed IPA already sits in signed/ under its own name, so it
+        stays put; only a scratch signed.ipa still moves."""
+        if os.path.abspath(ready.prepared.path).startswith(os.path.abspath(install.signed_dir()) + os.sep):
+            return ready
         path = install.signed_path()[:-len(".ipa")] + "-%s.ipa" % os.urandom(4).hex()
         os.replace(ready.prepared.path, path)
         ready.prepared.path = path
@@ -2222,7 +2230,9 @@ class App:
 
                 try:
                     self._shortcut_phase("device_commit", entry)
-                    install.install_signed(session, prepared.path, entry, status, confirm if absent else None)
+                    keep_name = getattr(prepared, "signed_name", "")
+                    install.install_signed(session, prepared.path, entry, status, confirm if absent else None,
+                                           keep_name=keep_name if isinstance(keep_name, str) else "")
                 finally:
                     if submitted:
                         end_prompt()
@@ -2265,6 +2275,11 @@ class App:
             for then in ready.after:
                 then()
             self._shortcut_done(entry)
+            kept = install.kept_signed(entry)
+            if kept:
+                with self.lock:
+                    self._task()["signed_ipa"] = {"bundle_id": entry.bundle_id, "name": os.path.basename(kept),
+                                                  "app_name": entry.name}
             return "%s is installed.%s%s%s" % (entry.name, old, memory, trust)
         finally:
             self.uncancellable = False
@@ -2806,6 +2821,41 @@ class App:
         job = self.jobs()[0](e)
         done = self.resign(job, e, options=opts)
         return done + self.finish(job)
+
+    def export_signed_ipa(self, bundle_id):
+        """My Apps › Export signed IPA (1.6.30): copy the signed IPA kept at
+        its last install into the Files app (a-Shell › BariStore), so the
+        user can open it in another tool or share it on. The copy is made
+        here rather than through the page: a signed IPA is tens of MB."""
+        e = next((x for x in install.installed() if x.bundle_id == bundle_id), None)
+        kept = install.kept_signed(e) if e else ""
+        if not kept:
+            raise TaskError("No signed IPA is kept for this app.")
+        name = os.path.basename(kept)
+        with open(kept, "rb") as src, open(os.path.join(state.exports(), name), "wb") as dst:
+            while True:
+                chunk = src.read(1024 * 1024)
+                if not chunk:
+                    break
+                dst.write(chunk)
+        log("export: %s saved to the Files app" % name)
+        return "Saved in the Files app: %s › BariStore › %s." % (ashell.app_name(), name)
+
+    def install_signed_again(self, bundle_id):
+        """My Apps › Install signed IPA again (1.6.30): installs the very
+        signed IPA kept at its last install, without signing again. It
+        carries that install's certificate and profile, so iOS accepts it
+        while they last and from the same signer."""
+        e = next((x for x in install.installed() if x.bundle_id == bundle_id), None)
+        kept = install.kept_signed(e) if e else ""
+        if not kept:
+            raise TaskError("No signed IPA is kept for this app.")
+        job = self.job(self.signer_of(e, enterprise.load_all()))
+        prepared = install.Prepared(kept, os.path.getsize(kept), e.bundle_id, e.expires, e.version, e.ids,
+                                    e.increased_memory, e.kind, e.cert_serial, e.jit_requests)
+        prepared.signed_name = os.path.basename(kept)
+        ready = Ready(e, prepared, e.signing_options(), False, None)
+        return self._put(job, ready) + self.finish(job)
 
     # --- LiveContainer -------------------------------------------------------------------------
 
@@ -3367,6 +3417,12 @@ class App:
                 os.remove(e.ipa_path)
             except OSError:
                 pass
+        kept = install.kept_signed(e) if e else ""
+        if kept and e and sum(1 for o in entries if getattr(o, "signed_ipa", "") == e.signed_ipa) == 1:
+            try:
+                os.remove(kept)
+            except OSError:
+                pass
         install.save_installed([x for x in entries if x.bundle_id != bundle_id])
         try:
             self.load_device_apps()
@@ -3830,6 +3886,19 @@ def prune_files():
         except OSError:
             pass
     entries = install.installed()
+    # Since 1.6.30 a signed IPA is kept for export: only the ones no installed
+    # app points at go (a task that stopped, or a re-signing's predecessor).
+    pointed = {os.path.basename(getattr(e, "signed_ipa", "") or "") for e in entries}
+    try:
+        kept_names = os.listdir(install.signed_dir())
+    except OSError:
+        kept_names = []
+    for name in kept_names:
+        if name.endswith(".ipa") and name not in pointed:
+            try:
+                os.remove(os.path.join(install.signed_dir(), name))
+            except OSError:
+                pass
     keep = {e.ipa_path for e in entries}
     keep |= {os.path.join(icons.custom_dir(), n) for e in entries for n in (e.options.icon, e.custom_icon) if n}
     hour_ago = time.time() - 3600

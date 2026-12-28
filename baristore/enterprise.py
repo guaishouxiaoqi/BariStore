@@ -339,5 +339,14 @@ def prepare_and_sign(ent, ipa_path, opts, previous, status, progress):
     size = ipa.write(packing)
     log("install: signed with the enterprise certificate and packed in %.1f s" % (time.monotonic() - started))
     memory = ent.entitlements.get(install.INCREASED_MEMORY) is True
-    return install.Prepared(install.signed_path(), size, ids[main.dir], min(x for x in ends if x) if ent.expires else 0,
+    try:
+        kept = install.keep_signed(install.signed_path(), opts.app_name or main.name, main.version)
+    except OSError as e:
+        log("install: the signed IPA was not kept for export: %s" % e)
+        kept, path = "", install.signed_path()
+    else:
+        path = os.path.join(install.signed_dir(), kept)
+    prepared = install.Prepared(path, size, ids[main.dir], min(x for x in ends if x) if ent.expires else 0,
                             main.version, ids, memory, kind, ent.serial, packing.requests)
+    prepared.signed_name = kept
+    return prepared

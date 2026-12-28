@@ -358,5 +358,100 @@ class Changes(unittest.TestCase):
             self.assertNotIn("second", opened.call_args.args[0])
 
 
+class KeptSigned(Changes):
+    """1.6.30: a signed IPA is kept for export and re-install, instead of
+    being removed once sent."""
+
+    def _entry(self, name="Yattee"):
+        e = install.Installed(bundle_id="example.app", name=name, version="1.5.1")
+        install.save_installed([e])
+        return e
+
+    def _keep(self, e, data=b"signed-ipa-bytes"):
+        scratch = install.signed_path()
+        Path(scratch).write_bytes(data)
+        e.signed_ipa = install.keep_signed(scratch, e.name, e.version)
+        install.save_installed([e])
+        return e.signed_ipa
+
+    def test_keep_signed_names_and_caps_at_three(self):
+        self._entry()
+        names = []
+        import time as _time
+        for i in range(5):
+            scratch = install.signed_path()
+            Path(scratch).write_bytes(b"x%d" % i)
+            names.append(install.keep_signed(scratch, "Yattee", "1.5.1"))
+            _time.sleep(1.05)    # the name carries the signing second
+        self.assertEqual(len(set(names)), 5)
+        left = [n for n in os.listdir(install.signed_dir()) if n.endswith("-signed.ipa")]
+        self.assertEqual(sorted(left), sorted(names[-3:]))
+        self.assertTrue(names[-1].startswith("Yattee-1.5.1-"))
+        self.assertTrue(names[-1].endswith("-signed.ipa"))
+
+    def test_install_signed_keeps_only_when_asked(self):
+        e = self._entry()
+        name = self._keep(e)
+        kept = os.path.join(install.signed_dir(), name)
+        self.assertTrue(os.path.isfile(kept))
+        with patch.object(install.services, "install") as send:
+            install.install_signed(None, kept, e, lambda *a: None, keep_name=name)
+            self.assertTrue(os.path.isfile(kept), "the kept signed IPA stays for export")
+            self.assertEqual(e.signed_ipa, name)
+            scratch = install.signed_path()
+            Path(scratch).write_bytes(b"tmp")
+            install.install_signed(None, scratch, e, lambda *a: None)
+            self.assertFalse(os.path.exists(scratch), "the scratch signed IPA is still removed")
+        send.assert_called()
+
+    def test_export_and_reinstall_the_kept_ipa(self):
+        e = self._entry()
+        name = self._keep(e, b"the-signed-bytes")
+        snap = self.app.snapshot()
+        row = next(x for x in snap["installed"] if x["bundle_id"] == "example.app")
+        self.assertTrue(row["signed_kept"])
+        self.assertEqual(row["signed_name"], name)
+        msg = self.app.export_signed_ipa("example.app")
+        self.assertIn(name, msg)
+        self.assertEqual(Path(state.exports(), name).read_bytes(), b"the-signed-bytes")
+        with patch.object(self.app, "job", return_value=object()) as job, \
+                patch.object(self.app, "_put", return_value="Yattee is installed.") as put, \
+                patch.object(self.app, "finish", return_value="") as finish:
+            self.assertIn("installed", self.app.install_signed_again("example.app"))
+        ready = put.call_args.args[1]
+        self.assertEqual(ready.prepared.path, os.path.join(install.signed_dir(), name))
+        self.assertEqual(ready.prepared.signed_name, name)
+        job.assert_called_once()
+        finish.assert_called_once()
+
+    def test_no_kept_ipa_is_said_plainly(self):
+        self._entry()
+        with self.assertRaises(app.TaskError):
+            self.app.export_signed_ipa("example.app")
+        with self.assertRaises(app.TaskError):
+            self.app.install_signed_again("example.app")
+        with self.assertRaises(app.TaskError):
+            self.app.export_signed_ipa("no.such.app")
+
+    def test_prune_keeps_pointed_and_drops_the_rest(self):
+        e = self._entry()
+        kept_name = self._keep(e)
+        stray = os.path.join(install.signed_dir(), "Other-9.9-20260101-000000-signed.ipa")
+        Path(stray).write_bytes(b"stray")
+        app.prune_files()
+        self.assertTrue(os.path.isfile(os.path.join(install.signed_dir(), kept_name)))
+        self.assertFalse(os.path.exists(stray))
+
+    def test_delete_app_removes_its_kept_ipa(self):
+        e = self._entry()
+        name = self._keep(e)
+        kept = os.path.join(install.signed_dir(), name)
+        with patch.object(self.app, "device", return_value=None), \
+                patch.object(app.services, "uninstall"):
+            self.app.delete_app("example.app")
+        self.assertFalse(os.path.exists(kept))
+        self.assertEqual(install.installed(), [])
+
+
 if __name__ == "__main__":
     unittest.main()

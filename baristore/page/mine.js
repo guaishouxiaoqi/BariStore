@@ -346,6 +346,8 @@ VIEWS.installed = (p) => {
       ${action("changeIcon(this.dataset.id)", "image", COLOURS.green, t("Change icon"))}
       ${i.custom_icon || i.options.icon ? action("changeApp(this.dataset.id, { icon: '' }, 'its own icon')", "refresh", COLOURS.grey, t("Use its own icon again")) : ""}
       ${lc ? action("act('lc_certificate',{bundle_id:this.dataset.id,name:this.dataset.name})", "cert", COLOURS.purple, t("Give it the certificate")) : ""}
+      ${i.signed_kept ? action("exportSignedIPA(this.dataset.id)", "share", COLOURS.blue, t("Export signed IPA")) : ""}
+      ${i.signed_kept ? action("installSignedAgain(this.dataset.id, this.dataset.name)", "dl", COLOURS.green, t("Install signed IPA again")) : ""}
       ${PAIRING_KINDS.includes(i.kind) ? action("act('place_pairing',{bundle_id:this.dataset.id})", "link", COLOURS.blue, t("Give it the pairing file again")) : ""}</div>
     <div class="card" style="margin-top:22px"><button class="li tap danger" data-id="${esc(id)}" data-name="${esc(i.name)}" onclick="deleteApp(this.dataset.id, this.dataset.name)">
       <span class="grow t center">${t("Delete app")}</span></button></div>`;

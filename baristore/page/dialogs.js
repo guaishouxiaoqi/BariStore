@@ -290,12 +290,16 @@ function hudHtml(task) {
   const offerPip = pipKind() && !inPip() && (!pipWanted || pipSeen || Date.now() - pipSince > 4000);
   if (task.done) {
     const share = task.next?.share;
+    const kept = !task.error && task.signed_ipa;
     return `<div class="hud wide"><div class="state" style="background:var(--${task.error ? "bad" : "good"})">${ic(task.error ? "x" : "check")}</div>
       <b dir="auto">${esc(tr(task.title))}</b>
       ${task.error || task.step ? `<div class="msg${task.error ? " bad" : ""}">${esc(tr(task.error || task.step))}</div>` : ""}
       ${!task.error && share?.password ? `<div class="secret">${esc(share.password)}</div>` : ""}
+      ${kept ? `<div class="msg">${esc(task.signed_ipa.name)}</div>` : ""}
       <div class="acts">${task.error && task.retry ? `<button class="btn" onclick="retry()">${t("Try again")}</button>` : ""}
         ${task.next ? `<button class="btn${task.error && task.retry ? " sec" : ""}" onclick="nextStep()">${esc(tr(task.next.label))}</button>` : ""}
+        ${kept ? `<button class="btn sec" onclick="exportSignedIPA('${esc(task.signed_ipa.bundle_id)}')">${t("Export signed IPA")}</button>
+        <button class="btn sec" onclick="installSignedAgain('${esc(task.signed_ipa.bundle_id)}', ${JSON.stringify(task.signed_ipa.app_name)})">${t("Install signed IPA again")}</button>` : ""}
         <button class="btn ${task.error && task.retry || task.next ? "sec" : ""}" onclick="act('dismiss')">${task.error ? t("Close") : t("Done")}</button></div></div>`;
   }
   return `<div class="hud">${app ? taskRing(task, 96, iconHtml(app, "i64")) : taskRing(task, 56, "")}<b dir="auto">${esc(tr(task.title))}</b>
@@ -442,6 +446,16 @@ function nextStep() {
 async function cancelTask() {
   stopPip();
   await act("cancel");
+}
+/** Export the signed IPA kept for an app (1.6.30) to the Files app: copied on
+ *  the Python side (too big for the page to carry), so no poll after it. */
+async function exportSignedIPA(id) {
+  const r = await act("export_signed_ipa", { bundle_id: id }, false);
+  toast(r.message, !r.ok);
+}
+/** Install the signed IPA kept for an app again, as it was signed (1.6.30). */
+function installSignedAgain(id, name) {
+  act("dismiss").then(() => actShown("install_signed_again", { bundle_id: id, name }));
 }
 function retry() {
   const r = S?.task?.retry;

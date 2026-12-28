@@ -145,7 +145,7 @@ FIELDS = {"bundle_id": "", "original_id": "", "name": "", "version": "", "source
           "workspace_note": "",
           "kind": "", "cert_serial": "", "store_key": "", "origin": "", "channel": "", "custom_icon": "",
           "lc_cert": "", "jit_requests": [], "jit_read": False, "version_date": "", "ipa_version": "",
-          "ipa_build": "", "ipa_id": "", "profile_groups": {}}
+          "ipa_build": "", "ipa_id": "", "profile_groups": {}, "signed_ipa": ""}
 
 
 class Installed:
@@ -528,6 +528,7 @@ class Prepared:
         self.ids, self.increased_memory, self.kind, self.cert_serial = ids, increased_memory, kind, cert_serial
         self.requests = sorted(requests)
         self.profile_groups = {}
+        self.signed_name = ""    # the kept signed IPA's file name (1.6.30 export)
 
 
 INTERMEDIATES = ("AppleWWDRCAG3.cer", "AppleWWDRCAG4.cer", "AppleWWDRCAG5.cer", "AppleWWDRCAG6.cer",
@@ -766,8 +767,16 @@ def prepare_and_sign(ctx, holder, ipa_path, opts, status, progress):
     status("Packing the app")
     size = ipa.write(packing)
     log("install: signed and packed in %.1f s" % (time.monotonic() - started))
-    prepared = Prepared(signed_path(), size, ids[main.dir], expires or 0, main.version, ids, increased_memory, kind,
+    try:
+        kept = keep_signed(signed_path(), opts.app_name or main.name, main.version)
+    except OSError as e:
+        log("install: the signed IPA was not kept for export: %s" % e)
+        kept, path = "", signed_path()
+    else:
+        path = os.path.join(signed_dir(), kept)
+    prepared = Prepared(path, size, ids[main.dir], expires or 0, main.version, ids, increased_memory, kind,
                         cert.serial, packing.requests)
+    prepared.signed_name = kept
     prepared.profile_groups = {ids[d]: list(p[2].get(bundle.APP_GROUPS) or []) for d, p in profiles.items()}
     return prepared
 
@@ -1007,13 +1016,58 @@ def place_pairing_file(session, installed_id, kind, record):
 
 
 def signed_path():
-    """Where a task's signed IPA is written, to be sent from (one task at a
-    time): removed once sent, a leftover removed with the others."""
+    """Where a task's signed IPA is written first, to be sent from (one task
+    at a time). Once installed it is kept under signed_name() instead, so
+    the user can export it; a leftover signed.ipa is removed with the others."""
     return state.path("signed.ipa")
 
 
-def install_signed(session, signed, entry, status, confirm=None):
-    """Installs the signed IPA, removes it, and remembers the app."""
+def signed_dir():
+    """Where the signed IPAs BariStore keeps for export live (1.6.30)."""
+    d = state.path("signed")
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+def signed_name(name, version, when=None):
+    """A kept signed IPA's file name: the app, its version and when it was
+    signed, so several keepings never overwrite each other."""
+    safe = "".join(c if c.isalnum() or c in "-_" else "-" for c in (name or "App")).strip("-") or "App"
+    ver = "".join(c if c.isalnum() or c in ".-" else "-" for c in (version or "")).strip("-.")
+    stamp = time.strftime("%Y%m%d-%H%M%S", time.localtime(when or time.time()))
+    return "%s%s-%s-signed.ipa" % (safe, ("-" + ver) if ver else "", stamp)
+
+
+def keep_signed(path, name, version):
+    """Moves the just-signed IPA to its kept place and returns its file
+    name; keeps at most the newest three per app, the rest are removed."""
+    base = signed_name(name, version)
+    target = os.path.join(signed_dir(), base)
+    if os.path.abspath(path) != os.path.abspath(target):
+        os.replace(path, target)
+    stem = base.rsplit("-", 2)[0]        # everything before "-<date>-<time>"
+    olds = sorted((os.path.join(signed_dir(), n) for n in os.listdir(signed_dir())
+                   if n.startswith(stem + "-") and n.endswith("-signed.ipa") and n != base),
+                  key=lambda p: os.path.getmtime(p) if os.path.exists(p) else 0)
+    for old in olds[:-2]:                # this one plus the newest two before it
+        try:
+            os.remove(old)
+        except OSError:
+            pass
+    return base
+
+
+def kept_signed(entry):
+    """The kept signed IPA's path for an installed app, or "" when BariStore
+    has none (installed before 1.6.30, or its file was cleared)."""
+    name = getattr(entry, "signed_ipa", "") or ""
+    path = os.path.join(signed_dir(), os.path.basename(name)) if name else ""
+    return path if path and os.path.isfile(path) else ""
+
+
+def install_signed(session, signed, entry, status, confirm=None, keep_name=""):
+    """Installs the signed IPA, keeps it for export (1.6.30: under `keep_name`
+    in signed/, when given; otherwise removed as before), and remembers the app."""
     try:
         try:
             services.install(session, signed, status)
@@ -1034,10 +1088,20 @@ def install_signed(session, signed, entry, status, confirm=None):
                 raise
             log("install: confirmed the new build on device after a lost reply")
     finally:
-        try:
-            os.remove(signed)
-        except OSError:
-            pass
+        if keep_name:
+            try:
+                target = os.path.join(signed_dir(), os.path.basename(keep_name))
+                if os.path.abspath(signed) != os.path.abspath(target):
+                    os.replace(signed, target)
+                entry.signed_ipa = os.path.basename(keep_name)
+            except OSError as e:
+                log("install: the signed IPA could not be kept for export: %s" % e)
+                entry.signed_ipa = ""
+        else:
+            try:
+                os.remove(signed)
+            except OSError:
+                pass
     entry.installed_at = now()
     try:
         save_installed([e for e in installed() if e.bundle_id != entry.bundle_id] + [entry])
