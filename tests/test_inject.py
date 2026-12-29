@@ -437,8 +437,9 @@ class SigningPage(unittest.TestCase):
         css = self._page("screens.css")
         self.assertIn(".pg:has(> .sc > .pc > .signpage)", css)       # the layer does not scroll
         self.assertIn("height: calc(100dvh - 90px - env(safe-area-inset-top))", css)  # one viewport, exactly (1.6.35: the top inset given back)
-        self.assertIn(".signlog { flex: none; height: auto; max-height: 52dvh;", css)  # 1.6.35: grows with its lines to a cap, then scrolls inside
-        self.assertNotIn(".signlog { flex: 1;", css)                 # no longer stretched over the rest of the screen
+        self.assertIn(".signlog { flex: 1; min-height: 0;", css)     # 1.6.36: the log fills the middle, whatever its length
+        self.assertNotIn("max-height: 52dvh", css)                   # no content-height cap lifting the foot off the bottom
+        self.assertIn(".signfoot { flex: none; display: flex;", css)  # the foot is pinned at the very bottom of the column
         self.assertIn(".signfoot .btn { flex: none; width: auto;", css)  # not width: 100%
         boot = self._page("boot.js")
         self.assertIn('cur()?.kind === "signing" && before.task !== s.task', boot)
@@ -494,8 +495,7 @@ class SigningPage(unittest.TestCase):
         css = self._page("screens.css")
         self.assertIn("padding: calc(6px + env(safe-area-inset-top)) 16px", css)
         self.assertIn("height: calc(100dvh - 90px - env(safe-area-inset-top))", css)
-        self.assertIn(".signlog { flex: none; height: auto; max-height: 52dvh;", css)
-        self.assertNotIn(".signlog { flex: 1;", css)
+        self.assertIn(".signlog { flex: 1; min-height: 0;", css)     # 1.6.36: middle filled, foot at the bottom
     def test_signed_stage_keeps_a_tappable_install(self):
         # 1.6.35 (真机反馈): a finished signing stage showed a greyed "Installed" button.
         # The label must come from the task itself (its install action finished), never
