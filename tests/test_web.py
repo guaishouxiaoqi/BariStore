@@ -265,10 +265,11 @@ class Web(unittest.TestCase):
         self.assertIn("page: source_off", said)
 
     def test_clear_log_empties_file_and_recent_and_appends_after(self):
-        # 1.6.40: Options › Log › Clear log truncates the log file in place
-        # (the held handle stays valid), empties the in-memory recent lines
-        # the signing page and `baristore log` read, and leaves one marker;
-        # later lines append right after it with no hole.
+        # 1.6.40/1.6.42: Options › Log › Clear log empties the log file and
+        # the in-memory recent lines, leaving one marker; later lines
+        # append right after it with no hole. (1.6.42 replaces the file
+        # whole instead of truncating in place — see the stale-writer
+        # test below.)
         from baristore import doctor, log as log_mod
         path = state.path("baristore.log")
         log_mod.line("install: before clear one")
@@ -299,6 +300,49 @@ class Web(unittest.TestCase):
         self.assertTrue(self.action(action="clear_log")["ok"])
         with open(path, encoding="utf-8") as f:
             self.assertEqual([ln.split(" ", 1)[1] for ln in f.read().splitlines()], ["log: cleared"])
+
+    def test_clear_log_stale_writer_cannot_revive_old_lines(self):
+        # 1.6.42 (真机反馈 "日志清不掉，清完了又显示了"): in-place truncation
+        # (1.6.40) only works while this process is the only writer. A
+        # second holder of the same file — another a-Shell window/process,
+        # or the previous build's log module after the launcher reloads
+        # baristore in place while its task thread still writes — appends
+        # straight back into the truncated file, and the Log page (which
+        # reads the file) shows the old lines again. Clearing now replaces
+        # the whole file (new inode): stale writers keep writing to the
+        # unlinked old file nobody reads, so no pre-clear line can return
+        # through the file, the Log page, `baristore log` or _recent.
+        from baristore import doctor, log as log_mod
+        path = state.path("baristore.log")
+        log_mod.line("install: stale-era old one")
+        stale = open(path, "a", encoding="utf-8")   # another writer's handle
+        self.addCleanup(stale.close)
+        stale.write("install: stale-era old two\n")
+        stale.flush()
+        # A buffered, unflushed tail in a stale handle must die with the
+        # old inode too, never land in the new file.
+        stale.write("install: stale-era buffered tail\n")
+        self.assertTrue(self.action(action="clear_log")["ok"])
+        stale.flush()
+        stale.write("install: stale-era late write\n")
+        stale.flush()
+        log_mod.line("task: genuinely new after clear")
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+        self.assertNotIn("stale-era", text)
+        self.assertEqual([ln.split(" ", 1)[1] for ln in text.splitlines()],
+                         ["log: cleared", "task: genuinely new after clear"])
+        self.assertNotIn(b"\x00", text.encode())
+        # Every read path agrees: file tail (doctor/Log page/`baristore
+        # log`) and the in-memory recent lines.
+        report = doctor.report(self.app, False)
+        self.assertNotIn("stale-era", report)
+        self.assertIn("genuinely new after clear", report)
+        self.assertFalse(any("stale-era" in ln for ln in log_mod.recent()))
+        # Repeated reads stay clean (no delayed flush brings them back).
+        for _ in range(3):
+            with open(path, encoding="utf-8") as f:
+                self.assertNotIn("stale-era", f.read())
 
     def test_clear_log_does_not_interrupt_a_running_task(self):
         # 1.6.40: clearing while a task runs empties the history only; the

@@ -8,7 +8,21 @@ Clearing the full log (Options › Log › Clear log) empties the file and
 `_recent` only — never the running task's buffer — so the signing page
 keeps showing this task's lines and the "log: cleared" marker never
 appears there. The buffer is display-only: polling it never writes a
-line back into the cleared file."""
+line back into the cleared file.
+
+1.6.42 (真机反馈 "日志清不掉，清完了又显示了"): clearing replaces the
+whole file instead of truncating the held handle in place. An in-place
+truncate only works while this process is the only writer: a second
+writer still holding the old file (another a-Shell window/process, or
+the previous build's module after an in-place update reloads it while
+its task thread still runs) appends its next line into the same file,
+and the pre-clear lines are back on the Log page. Replacing the file
+via `state.write_private` (temp file + os.replace) puts the marker in a
+new inode: writers to the old inode keep writing to the unlinked file
+nobody reads, and every reader (Log page, `baristore log`, doctor
+report) sees only the marker and lines written after the clear. The
+held handle is closed and reopened on the new file, so this process's
+own later lines land in the new file with no hole."""
 
 import collections
 import os
@@ -125,50 +139,68 @@ def recent():
 
 def clear():
     """1.6.40: empties the log (Options › Log › Clear log) so a fresh problem
-    starts from a clean record. Truncates the held file in place under the
-    write lock — never unlinks it — so the handle other code holds stays
-    valid and later lines append at the (now zero) end with no hole; the
-    in-memory recent lines go too, so the signing page, `baristore log`
-    and the doctor report all show the same emptied log. One marker line
-    is written so the emptiness itself is on the record. A running task
-    is untouched: its later lines simply append after the marker.
+    starts from a clean record. The in-memory recent lines go, so the
+    signing page, `baristore log` and the doctor report all show the
+    same emptied log. One marker line is written so the emptiness
+    itself is on the record. A running task is untouched: its later
+    lines simply append after the marker.
 
     1.6.41: the signing page's per-task buffer (`_task_recent`) is NOT
     touched here, and the marker is never added to it — the page keeps
     this task's lines, and the marker stays a full-log-only record. The
-    task's later lines are new events and do enter the file as usual."""
+    task's later lines are new events and do enter the file as usual.
+
+    1.6.42 (真机反馈 "日志清不掉，清完了又显示了"): the file is REPLACED
+    whole (temp file + os.replace via state.write_private) instead of
+    truncated in place. Truncating the shared inode (1.6.40) left every
+    other holder of that inode — a second a-Shell window/process, or
+    the pre-update module a task thread still writes through after the
+    launcher reloads baristore in place — able to append pre-clear-era
+    lines straight back into the file the Log page reads. After the
+    replace those writers keep appending to the unlinked old inode,
+    which no reader opens again. Our own held handle is closed first
+    (its buffered tail, if any, dies with the old inode and never lands
+    in the new file) and reopened on the new file for the marker, so
+    later lines append with no hole."""
     global _file
     with _lock:
         path = state.path("baristore.log")
-        try:
-            os.makedirs(state.home(), exist_ok=True)
-            if _file is None:
-                _file = open(path, "a", encoding="utf-8")
-            _file.flush()
-            _file.seek(0)
-            _file.truncate(0)
-            _file.flush()
-        except OSError:
-            try:
-                if _file is not None:
-                    _file.close()
-            except OSError:
-                pass
-            _file = None
-            try:
-                with open(path, "w", encoding="utf-8"):
-                    pass
-            except OSError:
-                pass
-        _recent.clear()
         entry = "%s %s" % (stamp(), "log: cleared")
         if os.environ.get("BARISTORE_ECHO"):
             print(entry, file=sys.stderr, flush=True)
+        # Close our handle first: anything still buffered in it belongs
+        # to the old inode and must not be flushed into the new file.
+        if _file is not None:
+            try:
+                _file.close()
+            except OSError:
+                pass
+            _file = None
+        try:
+            state.write_private(path, entry + "\n")
+        except OSError:
+            try:
+                os.makedirs(state.home(), exist_ok=True)
+                with open(path, "w", encoding="utf-8") as f:
+                    f.write(entry + "\n")
+            except OSError:
+                pass
+        _recent.clear()
         try:
             if _file is None:
+                os.makedirs(state.home(), exist_ok=True)
                 _file = open(path, "a", encoding="utf-8")
-            _file.write(entry + "\n")
-            _file.flush()
+            # The new file already holds exactly the marker line
+            # (write_private above, or the "w" fallback). Just reopen
+            # our held handle on it, positioned at the end, so later
+            # lines append after the marker with no duplicate and no hole.
+            _file.seek(0, os.SEEK_END)
         except OSError:
             _file = None
+            # Fall back to the file write_private already made.
+            try:
+                with open(path, "a", encoding="utf-8") as f:
+                    pass
+            except OSError:
+                pass
         _recent.append(entry)
