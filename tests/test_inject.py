@@ -509,7 +509,15 @@ class SigningPage(unittest.TestCase):
         self.assertIn('act("dismiss", {}, false).then(() => goBack())', src)
         self.assertIn('task?.done && task.from_signing', src)
         nav = self._page("nav.js")
-        self.assertIn('cur()?.kind === "signing" && S?.task?.done) act("dismiss", {}, false)', nav)
+        # 1.6.46 (真机录屏: 签名完成侧滑未完成弹回后变成“正在签名”): the swipe
+        # back must not dismiss at pick time — only once it truly completes
+        # (done); a short swipe leaves the finished task untouched, so the
+        # page still shows signed with its log, foot and spent sheet.
+        self.assertNotIn('cur()?.kind === "signing" && S?.task?.done) act("dismiss", {}, false)', nav)
+        self.assertIn('const signingDone = cur()?.kind === "signing" && !!S?.task?.done;', nav)
+        self.assertIn("if (!done) return;", nav)
+        self.assertIn("if (signingDone) act(\"dismiss\", {}, false);", nav)
+        self.assertLess(nav.index("if (signingDone) act("), nav.index("function endTouch"))  # dismiss inside the completed-swipe callback, before endTouch
     def test_signing_page_shows_signed_before_installed(self):
         # 1.6.34: only after Install now does the page say installed; before that it says
         # signing finished, and the foot's Install is disabled while installing.

@@ -399,8 +399,17 @@ function pickSwipe(dx) {
     return "exit";
   }
   const under = drawUnder();
-  if (cur()?.kind === "signing" && S?.task?.done) act("dismiss", {}, false);
-  startSlide("back", topLayer(), under, 0, null, (done) => { if (done) popNow(); });
+  // 1.6.46 (真机录屏: 签名完成后侧滑未完成、页面弹回，却变成“正在签名”):
+  // the finished signing task must be dismissed only once the swipe truly
+  // completes (done) — dismissing it at pick time cleared the backend task
+  // even when the finger let go short, and the next poll redrew the page
+  // as still signing. A short swipe now leaves the task untouched.
+  const signingDone = cur()?.kind === "signing" && !!S?.task?.done;
+  startSlide("back", topLayer(), under, 0, null, (done) => {
+    if (!done) return;
+    if (signingDone) act("dismiss", {}, false);
+    popNow();
+  });
   touch.start = 0;
   return "back";
 }
