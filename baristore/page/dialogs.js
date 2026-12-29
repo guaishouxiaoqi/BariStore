@@ -507,11 +507,12 @@ function signBottom(task) {
   const instLabel = installed ? t("Installed") : t("Install");
   // 1.6.41 (真机反馈 "取消按钮换一个位置，这里不协调"): while the task runs there is no
   // separate Cancel row under the log any more — the foot's right side carries Cancel
-  // instead of Share/Install (the file name keeps its slot on the left, "—" until a
-  // package is kept). Cancelling behaves exactly as the old row did.
-  if (!task?.done) return `<div class="signfoot"><span class="signfile ell" dir="ltr">${kept ? esc(task.signed_ipa.name) : "—"}</span>
+  // instead of Share/Install. 1.6.45: with no kept package yet the left slot stays
+  // blank (no "—" placeholder); the span keeps the slot and foot height stable.
+  // Cancelling behaves exactly as the old row did.
+  if (!task?.done) return `<div class="signfoot"><span class="signfile ell" dir="ltr">${kept ? esc(task.signed_ipa.name) : ""}</span>
     <button class="btn sec bad" onclick="cancelTask()"${task?.cancelling ? " disabled" : ""}><span>${task?.cancelling ? t("Cancelling…") : t("Cancel")}</span></button></div>`;
-  return `<div class="signfoot"><span class="signfile ell" dir="ltr">${kept ? esc(task.signed_ipa.name) : "—"}</span>
+  return `<div class="signfoot"><span class="signfile ell" dir="ltr">${kept ? esc(task.signed_ipa.name) : ""}</span>
     <button class="btn sec" ${kept && !installing ? "" : "disabled"} onclick="exportSignedIPA('${bid}')">${ic("share")}<span>${t("Share")}</span></button>
     <button class="btn" ${kept && !installing && !installed ? "" : "disabled"} onclick="installSignedAgainHere('${bid}', '${appName}')">${ic("dl")}<span>${instLabel}</span></button></div>`;
 }

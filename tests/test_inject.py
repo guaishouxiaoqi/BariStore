@@ -469,7 +469,12 @@ class SigningPage(unittest.TestCase):
         self.assertIn('task?.cancelling ? t("Cancelling…") : t("Cancel")', src)
         foot = src[src.index("function signBottom(task)"):src.index("/** Install the kept package again")]
         self.assertLess(foot.index("cancelTask()"), foot.index("exportSignedIPA("))  # Cancel branch first
-        self.assertIn('kept ? esc(task.signed_ipa.name) : "—"', foot)                # file slot kept in both states
+        # 1.6.45 (真机截图红圈 "-"): no kept package → the left slot is blank in both
+        # the running and the finished/failed foot (the span keeps its slot and the
+        # foot height stable); a kept package still shows its file name.
+        self.assertEqual(foot.count('kept ? esc(task.signed_ipa.name) : ""'), 2)
+        self.assertNotIn('kept ? esc(task.signed_ipa.name) : "—"', foot)
+        self.assertIn('class="signfile ell"', foot)
     def test_signing_stage_signs_only(self):
         # 1.6.34 (真机反馈 "这个流程不对"): entering the signing page must not install.
         # The install sheet sends sign_only, so the task stops after signing and keeping
