@@ -70,6 +70,7 @@ started). Untested on a device until the owner says so."""
 
 import ctypes
 import itertools
+import os
 import queue
 import threading
 
@@ -440,8 +441,18 @@ class Bridge:
         page's Share, LCSign's way). Returns True only when the sheet was
         presented; the user choosing a destination or cancelling is the
         system's own business and changes nothing here. No completion block
-        is handed to UIKit (the 1.6.22-1.6.24 crash): nil, as in `_present`."""
+        is handed to UIKit (the 1.6.22-1.6.24 crash): nil, as in `_present`.
+        1.6.38: every check that can be made before UIKit is asked to present
+        is made first (the file exists, the presenter is BariStore's own
+        view controller and is in its window with nothing presented over it,
+        the URL is a real file URL), and each step is logged: an ObjC
+        exception inside UIKit cannot be caught in Python, so nothing is
+        presented unless it is known to be presentable."""
         if self.rt is None:
+            log("bridge: share refused: no runtime (%s)" % (path or ""))
+            return False
+        if not path or not os.path.isfile(path):
+            log("bridge: share refused: no such file (%s)" % (path or ""))
             return False
         with self.lock:
             try:
@@ -451,52 +462,76 @@ class Bridge:
                 return False
 
     def _share(self, path):
-        """On the main thread: a UIActivityViewController for `path` over the
-        topmost controller of this window. Raises Missing when there is
-        nowhere to present from."""
+        """On the main thread: a UIActivityViewController for `path`, presented
+        by BariStore's own view controller (the one showing the page) when
+        there is one. Raises Missing when there is nowhere safe to present
+        from; the caller then reports failure instead of presenting."""
         rt = self.rt
 
-        def identifier(scene):
-            return rt.text(rt.send(rt.send(scene, "session"), "persistentIdentifier"))
+        def presented(vc):
+            return rt.send(vc, "presentedViewController") if rt.responds(vc, "presentedViewController") else None
 
-        app = rt.send(rt.cls("UIApplication"), "sharedApplication")
-        scenes = rt.items(rt.send(app, "connectedScenes"))
-        want = self.own.window if self.own is not None else context()
-        scene = next((c for c in scenes if want and identifier(c) == want), None)
-        if scene is None:
-            scene = scenes[0] if len(scenes) == 1 else next(
-                (c for c in scenes if rt.send(c, "activationState", restype=_long) == 0), None)
-        if scene is None:
-            raise Missing("no window")
-        host = rt.send(scene, "delegate")
-        top = rt.send(host, "window") if rt.responds(host, "window") else None
-        root = rt.send(top, "rootViewController") if top else None
-        if not root:
-            raise Missing("no root view controller")
-        presenter = root
-        while rt.responds(presenter, "presentedViewController"):
-            nxt = rt.send(presenter, "presentedViewController")
-            if not nxt:
-                break
-            presenter = nxt
+        presenter = self.own.vc if self.own is not None else None
+        if presenter:
+            log("bridge: share: presenting from BariStore's own view controller")
+        else:
+            def identifier(scene):
+                return rt.text(rt.send(rt.send(scene, "session"), "persistentIdentifier"))
+
+            app = rt.send(rt.cls("UIApplication"), "sharedApplication")
+            scenes = rt.items(rt.send(app, "connectedScenes"))
+            want = context()
+            scene = next((c for c in scenes if want and identifier(c) == want), None)
+            if scene is None:
+                scene = scenes[0] if len(scenes) == 1 else next(
+                    (c for c in scenes if rt.send(c, "activationState", restype=_long) == 0), None)
+            if scene is None:
+                raise Missing("no window")
+            host = rt.send(scene, "delegate")
+            top = rt.send(host, "window") if rt.responds(host, "window") else None
+            root = rt.send(top, "rootViewController") if top else None
+            if not root:
+                raise Missing("no root view controller")
+            presenter = root
+            while presented(presenter):
+                presenter = presented(presenter)
+            log("bridge: share: presenting from the window's topmost controller")
+        if presented(presenter):
+            raise Missing("something is already presented")
+        if rt.responds(presenter, "isBeingPresented") and rt.send(presenter, "isBeingPresented", restype=_bool):
+            raise Missing("the presenter is still being presented")
+        view = rt.send(presenter, "view") if rt.responds(presenter, "view") else None
+        if not view:
+            raise Missing("the presenter has no view")
+        if rt.responds(view, "window") and not rt.send(view, "window"):
+            raise Missing("the presenter's view is not in a window")
         url = rt.send(rt.cls("NSURL"), "fileURLWithPath:", rt.string(path), argtypes=[_id])
+        if not url:
+            raise Missing("no file URL made")
+        if rt.responds(url, "isFileURL") and not rt.send(url, "isFileURL", restype=_bool):
+            raise Missing("the URL is not a file URL")
+        log("bridge: share: %s -> %s" % (path, rt.text(rt.send(url, "absoluteString")) if rt.responds(url, "absoluteString") else "?"))
         items = rt.send(rt.cls("NSArray"), "arrayWithObject:", url, argtypes=[_id])
+        if not items:
+            raise Missing("no activity items made")
         sheet = rt.send(rt.send(rt.cls("UIActivityViewController"), "alloc"),
                         "initWithActivityItems:applicationActivities:", items, None,
                         argtypes=[_id, _id])
         if not sheet:
             raise Missing("no share sheet made")
+        old = getattr(self, "_sheet", None)
         self._sheet = sheet      # kept until the next share or stop: the presenter holds it too
         if rt.responds(sheet, "popoverPresentationController"):
             pop = rt.send(sheet, "popoverPresentationController")
             if pop and rt.responds(pop, "setSourceView:"):
-                rt.send(pop, "setSourceView:", presenter, restype=None, argtypes=[_id])
-                if rt.responds(presenter, "view"):
-                    view = rt.send(presenter, "view")
-                    if view and rt.responds(pop, "setSourceRect:"):
-                        rt.send(pop, "setSourceRect:", _Rect(0, 0, 1, 1), restype=None, argtypes=[_Rect])
+                rt.send(pop, "setSourceView:", view, restype=None, argtypes=[_id])
+                if rt.responds(pop, "setSourceRect:"):
+                    rt.send(pop, "setSourceRect:", _Rect(0, 0, 1, 1), restype=None, argtypes=[_Rect])
+        log("bridge: share: presenting the sheet")
         rt.send(presenter, "presentViewController:animated:completion:", sheet, True, None,
                 restype=None, argtypes=[_id, _bool, _id])
+        if old and old is not sheet and rt.responds(old, "release"):
+            rt.send(old, "release", restype=None)
         return True
 
     def _bar(self):

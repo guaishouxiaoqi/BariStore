@@ -363,23 +363,31 @@ body.down #ovl { visibility: hidden; }
 /* The signing page (1.6.32): LCSign's full page — Close, the state, the task's log, then the
    kept package's name with Share and Install. Its page layer does not scroll (see the :has
    rule below): the page is exactly one viewport tall, the log is the only scrolling part and
-   the foot stays at the bottom of the screen (1.6.33: with the layer scrolling too, the head
-   scrolled off the top and the foot sat below the fold; the log's max-height then left a gap
-   under it and cut its last line). 1.6.35: the page has no .pbar to hold it below the status
-   bar, so the top inset is its own (the head was under the notch, only a smudge of the title
-   showing). 1.6.36 (真机反馈 "中间占满底部一定在最下面"): the middle is filled — the log
-   takes all the height left between the status and the foot, and the foot (file name +
-   Share + Install) sits at the very bottom inside the bottom safe area, never halfway up
-   the screen under a short log; a short log's empty card space is the filled middle. */
+   the foot stays at the bottom of the screen. 1.6.35: the page has no .pbar to hold it below the
+   status bar, so the top inset is its own. 1.6.36: the middle is filled and the foot sits at the
+   very bottom. 1.6.38 (真机反馈 "中间没占满剩余空间" / "参照LCSign"): the height chain is made
+   definite at every level — .pg is absolute inset:0 (base.css), so .sc and .pc are given the
+   full height too and .signpage fills them (height: 100%) instead of a 100dvh-minus-90px guess
+   whose parent chain was auto, which left .signlog at its content height with a blank gap under
+   it and, while signing, pushed the foot and the Cancel row out of place. The Cancel row stays
+   in the flex column (flex:none) right under the log, so the log shrinks to fit it and the foot
+   never leaves the bottom. */
 .pg:has(> .sc > .pc > .signpage) { overflow: hidden; }
-.pg:has(> .sc > .pc > .signpage) > .sc { overflow: hidden; }
-.signpage { display: flex; flex-direction: column; height: calc(100vh - 90px - env(safe-area-inset-top)); height: calc(100dvh - 90px - env(safe-area-inset-top));
+.pg:has(> .sc > .pc > .signpage) > .sc { overflow: hidden; height: 100%; }
+.pg:has(> .sc > .pc > .signpage) > .sc > .pc { height: 100%; padding-bottom: 0; }
+.signpage { display: flex; flex-direction: column; height: 100%; min-height: 0;
   padding: calc(6px + env(safe-area-inset-top)) 16px calc(10px + env(safe-area-inset-bottom)); }
+/* 1.6.38, LCSign's top bar (真机完成页截图): a pill Close on the left, the state as the
+   centered title, and a pill log button on the right — all three inside the top safe area
+   (the page's top padding above), none of them under the status bar. */
 .signhead { position: relative; display: flex; align-items: center; min-height: 44px; }
-.signhead .signclose { min-width: 64px; min-height: 44px; font-size: 16px; font-weight: 600; color: var(--acc); text-align: start; }
+.signhead .signclose { flex: none; min-width: 64px; min-height: 44px; padding: 0 18px; border-radius: 99px;
+  border: 1px solid var(--line); background: var(--card); font-size: 16px; font-weight: 600; color: var(--acc); text-align: center; }
 .signhead .signclose:disabled { color: var(--muted); }
 .signhead .signtitle { position: absolute; inset-inline: 76px; text-align: center; font-size: 17px; font-weight: 700; }
-.signhead .signheadsp { margin-inline-start: auto; min-width: 64px; }
+.signhead .signheadsp { margin-inline-start: auto; flex: none; min-width: 64px; display: flex; justify-content: flex-end; }
+.signhead .signlogbtn { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%;
+  border: 1px solid var(--line); background: var(--card); color: var(--acc); }
 .signapp { display: flex; align-items: center; gap: 12px; margin-top: 6px; }
 .signstatus { display: flex; align-items: center; gap: 8px; margin-top: 14px; font-size: 15px; font-weight: 600; }
 .signstatus .ring { flex: none; }

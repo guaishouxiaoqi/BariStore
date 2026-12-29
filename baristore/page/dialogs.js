@@ -483,7 +483,10 @@ function signingApp(p) {
 function signState(task) {
   if (!task) return "signing";
   if (task.done) return task.error ? "failed" : (task.action === "install_signed_again" ? "installed" : "signed");
-  return task.from_signing ? "installing" : "signing";
+  // 1.6.38: "installing" is only this page's own install task (the kept package, by its
+  // action). from_signing is also true for the pure signing stage (sign_only), so keying on
+  // it titled a signing task "Installing" while the status row said "Signing".
+  return task.action === "install_signed_again" ? "installing" : "signing";
 }
 function signTitle(task) {
   const s = signState(task);
@@ -492,7 +495,8 @@ function signTitle(task) {
 }
 function signBottom(task) {
   const kept = task && !task.error && task.signed_ipa;
-  const installing = task && !task.done && task.from_signing;
+  // 1.6.38: as in signState, only this page's install task disables the foot.
+  const installing = task && !task.done && task.action === "install_signed_again";
   const bid = kept ? esc(task.signed_ipa.bundle_id) : "";
   const appName = kept ? esc(task.signed_ipa.app_name) : "";
   // 1.6.35: "Installed" only once this page's own install task finished. A finished
@@ -598,11 +602,15 @@ VIEWS.signing = (p) => {
     : `<div class="signstatus">${taskRing(task, 28, "")}<span class="grow ell" dir="auto">${esc(tr(task.step || "Working…"))}</span>${pct != null ? `<span class="signtime" dir="ltr">${Math.round(pct)}%</span>` : ""}</div>`;
   const close = done ? `<button class="signclose" onclick="leaveSigning()">${t("Close")}</button>`
     : `<button class="signclose" disabled>${t("Close")}</button>`;
+  // 1.6.38: LCSign's right-hand log button, with a real job here too — the full
+  // log (Options › Log), not just this task's lines. It stays usable while the
+  // task runs (read-only); the Close side stays disabled until the task ends.
+  const fulllog = `<button class="signlogbtn" onclick="push({kind:'log'})" aria-label="${esc(t("Log"))}">${ic("term")}</button>`;
   const cancel = done ? "" : `<div class="signcancel"><button class="btn sec" onclick="cancelTask()"${task?.cancelling ? " disabled" : ""}>${task?.cancelling ? t("Cancelling…") : t("Cancel")}</button></div>`;
   maybeAskInstall(p, task);
   setTimeout(() => refreshSignLog(p), 0);
   return `<div class="signpage">
-    <div class="signhead">${close}<div class="signtitle ell">${esc(signTitle(task))}</div><span class="signheadsp"></span></div>
+    <div class="signhead">${close}<div class="signtitle ell">${esc(signTitle(task))}</div><span class="signheadsp">${fulllog}</span></div>
     <div class="signapp">${iconHtml(app, "i64")}<div class="grow"><div class="b ell" dir="auto">${esc(signingName(p))}</div>
       <div class="muted small ell" dir="auto">${esc(p.bundle_id || "")}</div></div></div>
     ${status}

@@ -212,7 +212,11 @@ class Contents(Anchored):
 
     def __init__(self):
         super().__init__()
+        self._window = True      # 1.6.38: the share path asks window and checks it is in one
         self.guide, self.subviews, self.sent = Guide(), [], {}
+
+    def window(self):
+        return self._window
 
     def keyboardLayoutGuide(self):
         return self.guide
@@ -246,10 +250,25 @@ class Controller(Made):
     kinds = ("UIViewController",)
 
     def __init__(self, runtime):
-        super().__init__(runtime, contents=Contents(), presenter=None, dismissed=False)
+        super().__init__(runtime, contents=Contents(), presenter=None, dismissed=False,
+                         presented=None, being_presented=False, completion=None)
 
     def view(self):
         return self.contents
+
+    # 1.6.38: the share path asks whether anything is already presented over
+    # this controller, whether it is still being presented, and presents
+    # through it — the same three messages UIKit is asked on a device.
+    def presentedViewController(self):
+        return self.presented
+
+    def isBeingPresented(self):
+        return self.being_presented
+
+    def presentViewController_animated_completion_(self, vc, animated, completion):
+        self.runtime.events.append("present")
+        vc.presenter, self.presented = self, vc
+        self.completion = completion          # recorded, never called: no completion is passed (1.6.25)
 
     def dismissViewControllerAnimated_completion_(self, animated, completion):
         self.runtime.events.append("dismiss")
@@ -327,7 +346,10 @@ class FakeRuntime:
             "UIViewController": Obj(alloc=lambda: Controller(self)),
             "UIColor": Obj(clearColor=lambda: Text("clear"), systemGroupedBackgroundColor=lambda: Text("grouped")),
             "NSURL": Obj(URLWithString_=lambda text: Obj(text=text.value),
-                         fileURLWithPath_=lambda text: Obj(text=text.value, path=text.value)),
+                         # 1.6.38: the share path checks isFileURL and reads absoluteString
+                         fileURLWithPath_=lambda text: Obj(text=text.value, path=text.value,
+                                                           isFileURL=lambda: True,
+                                                           absoluteString=lambda: Text("file://" + text.value))),
             "NSArray": Obj(arrayWithObject_=lambda o: [o]),
             "UIActivityViewController": Obj(alloc=lambda: ActivitySheet(self)),
             "NSURLRequest": Obj(requestWithURL_=lambda url: Obj(url=url)),
@@ -808,24 +830,53 @@ class OwnViewTest(unittest.TestCase):
         self.assertEqual((wv.loads, wv.loaded), (2, URL))
 
     def test_share_file_presents_the_system_sheet_with_no_completion(self):
-        # 1.6.37: Share presents a UIActivityViewController for the kept file
-        # URL over the topmost controller, completion nil (never a block).
+        # 1.6.37/1.6.38 (真机反馈 "点分享直接闪退"): Share presents a
+        # UIActivityViewController for the kept file URL from BariStore's own
+        # view controller (the one showing the page), after checking the file
+        # exists; the popover anchors on that controller's view (not the
+        # controller itself), and the completion is nil (never a block).
+        import tempfile
+        fd, path = tempfile.mkstemp(suffix="-signed.ipa")
+        os.close(fd)
+        self.addCleanup(lambda: os.path.exists(path) and os.remove(path))
         self.assertTrue(self.b.present(URL, "w1", "dark"))
-        self.rt.root.presented = None
-        self.assertTrue(self.b.share_file("/tmp/signed.ipa"))
+        vc = self.own()
+        self.assertTrue(self.b.share_file(path))
         sheet = self.b._sheet
         self.assertIsInstance(sheet, ActivitySheet)
-        self.assertEqual(sheet.items[0].path, "/tmp/signed.ipa")
+        self.assertEqual(sheet.items[0].path, path)
         self.assertIsNone(sheet.activities)
-        self.assertIs(sheet.popover.source_view, self.rt.root)
-        self.assertIs(self.rt.root.presented, sheet)
-        self.assertIsNone(self.rt.root.completion)
+        self.assertIs(sheet.popover.source_view, vc.contents)
+        self.assertIs(vc.presented, sheet)
+        self.assertIsNone(vc.completion)
 
     def test_share_file_without_a_runtime_or_a_window_shows_nothing(self):
+        # 1.6.38: no runtime, no such file, or nowhere safe to present from —
+        # nothing is presented and the caller reports failure (the page shows
+        # its message) instead of handing UIKit something it can crash on.
+        import tempfile
+        fd, path = tempfile.mkstemp(suffix="-signed.ipa")
+        os.close(fd)
+        self.addCleanup(lambda: os.path.exists(path) and os.remove(path))
         self.assertFalse(Bridge(None).share_file("/tmp/signed.ipa"))
+        self.assertFalse(self.b.share_file("/tmp/signed.ipa"))   # the kept path is gone
+        self.assertFalse(self.b.share_file(""))
+        self.assertTrue(self.b.present(URL, "w1", "dark"))
+        vc = self.own()
+        vc.presented = vc                                          # something already over it
+        self.assertFalse(self.b.share_file(path))
+        self.assertIs(vc.presented, vc)                            # untouched: nothing presented
+        vc.presented = None
+        vc.contents._window = None                                  # its view is in no window
+        self.assertFalse(self.b.share_file(path))
+        vc.contents._window = True
+        vc.being_presented = True                                  # still being presented
+        self.assertFalse(self.b.share_file(path))
+        vc.being_presented = False
+        self.b.own = None                                          # and no own view at all
         self.rt.app.scenes = []
-        self.assertFalse(self.b.share_file("/tmp/signed.ipa"))
-        self.assertIsNone(self.rt.root.presented)
+        self.assertFalse(self.b.share_file(path))
+        self.assertIsNone(vc.presented)                            # nothing was presented over the page (root presents BariStore's own view, by design)
     def test_the_window_of_the_command_the_only_one_or_the_one_in_front(self):
         self.assertTrue(self.b.present(URL, "w2", "system"))
         self.assertIs(self.rt.app.scenes[1].delegate().window().root.presented, self.own())

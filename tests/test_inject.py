@@ -436,9 +436,17 @@ class SigningPage(unittest.TestCase):
         # status, foot and "install it now?" sheet never appear (poll only refreshed the overlay).
         css = self._page("screens.css")
         self.assertIn(".pg:has(> .sc > .pc > .signpage)", css)       # the layer does not scroll
-        self.assertIn("height: calc(100dvh - 90px - env(safe-area-inset-top))", css)  # one viewport, exactly (1.6.35: the top inset given back)
+        # 1.6.38 (真机反馈 "中间没占满剩余空间" / "参照LCSign"): the height chain is definite
+        # at every level — .sc and .pc are full height and .signpage fills them, instead of a
+        # 100dvh-minus-90px guess over an auto-height parent that left the log at its content
+        # height (a blank gap under it, the foot pushed off place while signing).
+        self.assertIn(".pg:has(> .sc > .pc > .signpage) > .sc { overflow: hidden; height: 100%; }", css)
+        self.assertIn(".pg:has(> .sc > .pc > .signpage) > .sc > .pc { height: 100%; padding-bottom: 0; }", css)
+        self.assertIn(".signpage { display: flex; flex-direction: column; height: 100%; min-height: 0;", css)
+        self.assertNotIn("height: calc(100dvh", css)                  # no viewport guess any more (the 1.6.38 note above names it, the rule is gone)
         self.assertIn(".signlog { flex: 1; min-height: 0;", css)     # 1.6.36: the log fills the middle, whatever its length
         self.assertNotIn("max-height: 52dvh", css)                   # no content-height cap lifting the foot off the bottom
+        self.assertIn(".signcancel { flex: none; display: flex;", css)  # the Cancel row sits in the column, right under the log — it shrinks the log, never pushes the foot out
         self.assertIn(".signfoot { flex: none; display: flex;", css)  # the foot is pinned at the very bottom of the column
         self.assertIn(".signfoot .btn { flex: none; width: auto;", css)  # not width: 100%
         boot = self._page("boot.js")
@@ -481,21 +489,33 @@ class SigningPage(unittest.TestCase):
     def test_signing_page_shows_signed_before_installed(self):
         # 1.6.34: only after Install now does the page say installed; before that it says
         # signing finished, and the foot's Install is disabled while installing.
+        # 1.6.38 (真机反馈: 标题 "正在安装" 与状态行 "正在签名" 不一致): "installing" is
+        # this page's own install task by its action. from_signing is also true for the
+        # pure signing stage (sign_only), so keying on it titled a signing task Installing.
         src = self._page("dialogs.js")
-        self.assertIn('return task.from_signing ? "installing" : "signing";', src)
+        self.assertIn('return task.action === "install_signed_again" ? "installing" : "signing";', src)
+        self.assertNotIn('return task.from_signing ? "installing" : "signing";', src)
         self.assertIn('s === "signed" ? t("Signing finished")', src)
         self.assertIn('state === "signed"', src)
-        self.assertIn('const installing = task && !task.done && task.from_signing;', src)
+        self.assertIn('const installing = task && !task.done && task.action === "install_signed_again";', src)
+        self.assertNotIn('const installing = task && !task.done && task.from_signing;', src)
     def test_signing_page_head_sits_in_the_safe_area(self):
         # 1.6.35 (真机反馈): this page has no .pbar, so its head sat under the status bar
         # (only a smudge of the title showed). The page's own top inset must carry the
-        # top safe area, and its height must give that inset back or the foot leaves the
-        # fold; the log card grows with its lines to a cap instead of stretching over
-        # the rest of the screen on a short task.
+        # top safe area. 1.6.38 (LCSign 完成页截图): the head is LCSign's three pieces —
+        # a pill Close, the centered title, and a pill log button on the right that opens
+        # the full log (Options › Log); the height comes from the full-height parent chain
+        # (see test_signing_page_layout_holds_the_viewport), so the inset is no longer
+        # subtracted twice and the foot stays at the very bottom.
         css = self._page("screens.css")
         self.assertIn("padding: calc(6px + env(safe-area-inset-top)) 16px", css)
-        self.assertIn("height: calc(100dvh - 90px - env(safe-area-inset-top))", css)
+        self.assertIn("calc(10px + env(safe-area-inset-bottom))", css)   # the foot sits above the home indicator
+        self.assertIn(".signhead .signclose { flex: none;", css)        # pill Close, left
+        self.assertIn(".signhead .signlogbtn {", css)                   # pill log button, right
         self.assertIn(".signlog { flex: 1; min-height: 0;", css)     # 1.6.36: middle filled, foot at the bottom
+        src = self._page("dialogs.js")
+        self.assertIn("signlogbtn", src)
+        self.assertIn('onclick="push({kind:\'log\'})"', src)          # the right button opens the full log, never a dead button
     def test_signed_stage_keeps_a_tappable_install(self):
         # 1.6.35 (真机反馈): a finished signing stage showed a greyed "Installed" button.
         # The label must come from the task itself (its install action finished), never
@@ -531,6 +551,21 @@ class SigningPage(unittest.TestCase):
         bridge = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "baristore", "bridge.py"), encoding="utf-8").read()
         self.assertIn("UIActivityViewController", bridge)
         self.assertIn("def share_file(self, path):", bridge)
+        # 1.6.38 (真机反馈 "点分享直接闪退"): an ObjC exception inside UIKit cannot be
+        # caught in Python, so every check is made before anything is presented — the
+        # file exists, the presenter is BariStore's own view controller (the one showing
+        # the page) with its view in a window and nothing presented over it, the URL is a
+        # real file URL — and each step is logged, so a failure on device can be read off
+        # `baristore log`. The popover anchors on the presenter's view, not the controller.
+        self.assertIn("os.path.isfile(path)", bridge)
+        self.assertIn("presenter = self.own.vc if self.own is not None else None", bridge)
+        self.assertIn('raise Missing("something is already presented")', bridge)
+        self.assertIn("isBeingPresented", bridge)
+        self.assertIn('raise Missing("the presenter\'s view is not in a window")', bridge)
+        self.assertIn("isFileURL", bridge)
+        self.assertIn('rt.send(pop, "setSourceView:", view,', bridge)
+        self.assertIn("presenting the sheet", bridge)
+        self.assertIn('"presentViewController:animated:completion:", sheet, True, None,', bridge)   # nil completion, never a block
         webpy = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "baristore", "web.py"), encoding="utf-8").read()
         self.assertIn('name == "share_signed_ipa"', webpy)
         self.assertIn('"share_signed_ipa"', webpy)
