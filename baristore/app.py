@@ -230,6 +230,7 @@ ENDS = (
     ("Installing %s", "%s installed", "Couldn't install %s"),
     ("%s to LiveContainer", "%s sent to LiveContainer", "Couldn't send %s to LiveContainer"),
     ("Signing %s again", "%s signed again", "Couldn't sign %s again"),
+    ("Signing %s", "%s signed", "Couldn't sign %s"),
     ("Refreshing all apps", "Apps refreshed", "Couldn't refresh the apps"),
     ("Refreshing %s", "%s refreshed", "Couldn't refresh %s"),
     ("Deleting %s", "%s deleted", "Couldn't delete %s"),
@@ -343,6 +344,7 @@ class App:
         if not reading:
             flow.adopt_lab_pairing()
         self.pending_records = {}
+        self.pending_ready = {}
         self.shortcut_recovery = load_shortcut_journal() if not reading else None
         self.shortcut_checkpoint = self.shortcut_recovery.get("record") if self.shortcut_recovery else None
         self.i = self._fresh_inner()
@@ -356,7 +358,7 @@ class App:
                         (self.shortcut_recovery and self.shortcut_recovery.get("state") != "resume"):
                     task["retry"] = None
                 self.i["task"] = task
-            prune_files()
+            prune_files(self._pending_signed_names())
 
     def _fresh_inner(self):
         i = {"setup": {"vpn": None, "paired": False, "devmode": None, "signed_in": False, "email": "", "name": "",
@@ -628,6 +630,7 @@ class App:
                     self.on_mobile_data = True if remembered else None
                     self.checked.clear()
                     self.i["task"] = {"title": title, "step": "", "progress": None, "error": "", "done": False,
+                                      "from_signing": asked.get("sign_only") is True or asked.get("from_signing") is True,
                                       "started_ms": int(time.time() * 1000),
                                       "retry": None, "next": None, "action": _text(asked.get("action")),
                                       "app": _text(asked.get("bundle_id")) or _text(asked.get("key")),
@@ -666,7 +669,7 @@ class App:
                         log("shortcut: could not finish recovery journal: %s" % (str(e) or type(e).__name__))
                 mark_task(None, None)
                 # Before the next task can start: IPAs this one left unneeded.
-                prune_files()
+                prune_files(self._pending_signed_names())
                 hold = held.last()
                 hold = hold if hold and hold.at > started else None
                 if self.on_mobile_data:
@@ -780,9 +783,20 @@ class App:
             self._task()["next"] = nxt
 
     def dismiss_task(self):
+        self.pending_ready.clear()
         with self.lock:
             if self.i["task"] and self.i["task"]["done"]:
                 self.i["task"] = None
+
+    def _pending_signed_names(self):
+        """The kept signed IPAs waiting for their install (the signing page,
+        1.6.34): prune_files keeps them; installed() never points at them."""
+        names = []
+        for _job, ready in self.pending_ready.values():
+            name = getattr(ready.prepared, "signed_name", "") or getattr(ready.entry, "signed_ipa", "")
+            if name:
+                names.append(name)
+        return names
 
     # --- device ------------------------------------------------------------------------------
 
@@ -1323,7 +1337,7 @@ class App:
             self.refreshed.set()
             self.read_once.set()
         if not self.busy():
-            prune_files()
+            prune_files(self._pending_signed_names())
         self._pictures()
 
     def _pictures(self):
@@ -1871,7 +1885,7 @@ class App:
             if job.enterprise is None:
                 self.cert_kept = (job.team.id, job.shared[0].cert)
 
-    def install_version(self, key, index, opts, reuse, signer="", expected=None, review=None):
+    def install_version(self, key, index, opts, reuse, signer="", expected=None, review=None, sign_only=False):
         entry, v = self.selected(key, index, expected)
         if review and entry.get("module"):
             from . import modules
@@ -1906,7 +1920,9 @@ class App:
                                plugins=opts.plugins)
         if not (opts.use_cert_id and job.enterprise is not None):
             reuse = replacing(e, reuse)
-        done = self.sign_and_install(job, ipa_path, opts, reuse, e)
+        done = self.sign_and_install(job, ipa_path, opts, reuse, e, later=sign_only)
+        if sign_only:
+            return "%s is signed." % e.name
         return done + self.finish(job)
 
     def _received(self, path):
@@ -1967,7 +1983,7 @@ class App:
                                "info": {"extensions": info.extensions, "removable": info.removable}}
         return "%s %s" % (info.name, info.version)
 
-    def install_local(self, path, opts, reuse, signer="", url="", review=None):
+    def install_local(self, path, opts, reuse, signer="", url="", review=None, sign_only=False):
         """Installs an IPA the user picked (sent by the page into ipas/), or
         downloaded from `url` (kept: a refresh after its file was cleared
         downloads it again)."""
@@ -1983,7 +1999,9 @@ class App:
                       icon_url=icons.ipa_icon_url(path), source_url=url)
         if not (opts.use_cert_id and job.enterprise is not None):
             reuse = replacing(e, reuse)
-        done = self.sign_and_install(job, path, opts, reuse, e)
+        done = self.sign_and_install(job, path, opts, reuse, e, later=sign_only)
+        if sign_only:
+            return "%s is signed." % e.name
         return done + self.finish(job)
 
     def sign_and_install(self, job, ipa, opts, reuse, entry, later=False):
@@ -2005,24 +2023,48 @@ class App:
         if new and job.enterprise is not None and opts.keep_id:
             self.not_beside_its_copy(job, ipa)
         if later:
-            return self.held(self._prepare(job, ipa, opts, reuse, entry, new))
+            ready = self.held(self._prepare(job, ipa, opts, reuse, entry, new))
+            self._publish_signed(ready)
+            self.pending_ready[entry.bundle_id] = (job, ready)
+            return ready
         try:
-            return self._put(job, self._prepare(job, ipa, opts, reuse, entry, new))
+            ready = self._prepare(job, ipa, opts, reuse, entry, new)
+            self.pending_ready[entry.bundle_id] = (job, ready)
+            return self._put(job, ready)
         except services.ServiceError as e:
             self.beside_refused(job, e, opts, entry, new)
             # Its App IDs and profiles again, from Apple: Airplane Mode keeps it from there.
             other = None if job.cellular else self.main_profile_refused(job, e, opts, entry)
             if other is None:
                 raise
-            return self._put(job, self._prepare(job, ipa, other, install.Reuse(), entry, new))
+            ready = self._prepare(job, ipa, other, install.Reuse(), entry, new)
+            self.pending_ready[entry.bundle_id] = (job, ready)
+            return self._put(job, ready)
+
+    def _publish_signed(self, ready):
+        """The kept signed IPA behind a Ready (1.6.34): the signing page's
+        file name, Share and Install, before anything is installed. The
+        package is already in signed/ under its signed name; nothing is
+        recorded as installed, so it cannot show in My Apps early."""
+        name = getattr(ready.prepared, "signed_name", "") or getattr(ready.entry, "signed_ipa", "")
+        kept = os.path.join(install.signed_dir(), os.path.basename(name)) if name else ""
+        if kept and os.path.isfile(kept):
+            with self.lock:
+                self._task()["signed_ipa"] = {"bundle_id": ready.entry.bundle_id,
+                                               "name": os.path.basename(kept),
+                                               "app_name": ready.entry.name}
+            return kept
+        return ""
 
     def install_ready(self, job, ready):
         """The install of an app signed earlier (sign_and_install `later`)."""
         try:
-            return self._put(job, ready)
+            done = self._put(job, ready)
         except services.ServiceError as e:
             self.beside_refused(job, e, ready.opts, ready.entry, ready.new)
             raise
+        self.pending_ready.pop(ready.entry.bundle_id, None)
+        return done
 
     def beside_refused(self, job, error, opts, entry, new):
         """iOS refused an app kept under its own identifier where its App
@@ -2246,6 +2288,7 @@ class App:
                 self.pending_records[entry.bundle_id] = (entry, moved)
                 raise
             self.pending_records.pop(entry.bundle_id, None)
+            self.pending_ready.pop(entry.bundle_id, None)
             log("install: sent and installed %d MB in %.1f s" % (prepared.size // 1000000,
                                                                      time.monotonic() - started))
             if moved:
@@ -2833,8 +2876,17 @@ class App:
         its last install into the Files app (a-Shell › BariStore), so the
         user can open it in another tool or share it on. The copy is made
         here rather than through the page: a signed IPA is tens of MB."""
-        e = next((x for x in install.installed() if x.bundle_id == bundle_id), None)
-        kept = install.kept_signed(e) if e else ""
+        pending = self.pending_ready.get(bundle_id)
+        if pending:
+            # The signing page (1.6.34): just signed, not installed yet, so
+            # no installed record points at its kept package.
+            kept = os.path.join(install.signed_dir(),
+                                os.path.basename(getattr(pending[1].prepared, "signed_name", "")))
+            if not os.path.isfile(kept):
+                kept = ""
+        else:
+            e = next((x for x in install.installed() if x.bundle_id == bundle_id), None)
+            kept = install.kept_signed(e) if e else ""
         if not kept:
             raise TaskError("No signed IPA is kept for this app.")
         name = os.path.basename(kept)
@@ -2852,6 +2904,17 @@ class App:
         signed IPA kept at its last install, without signing again. It
         carries that install's certificate and profile, so iOS accepts it
         while they last and from the same signer."""
+        pending = self.pending_ready.get(bundle_id)
+        if pending:
+            # The signing page (1.6.34): install what was just signed, as it
+            # was signed; a fresh job (the signing one is done), so what the
+            # signing task left (its LiveContainer follow-up) is finished here.
+            _job, ready = pending
+            job = self.job(self.signer_of(ready.entry, enterprise.load_all()))
+            done = self.install_ready(job, ready)
+            if _job is not job:
+                done += self.finish(_job)
+            return done + self.finish(job)
         e = next((x for x in install.installed() if x.bundle_id == bundle_id), None)
         kept = install.kept_signed(e) if e else ""
         if not kept:
@@ -3875,11 +3938,13 @@ def stopped_task():
             "retry": saved.get("retry")}
 
 
-def prune_files():
+def prune_files(keep_names=()):
     """Drops the IPAs no installed app needs and broken downloads, and the
     icons chosen for no installed app. Files from the last hour stay: an
     install sheet may be open for one, or a failed install be tried again. A
-    signed IPA left by a task that stopped goes too. Run while no task is."""
+    signed IPA left by a task that stopped goes too. Run while no task is.
+    `keep_names`: kept signed IPAs of apps signed but not yet installed
+    (the signing page, 1.6.34): they stay until that install runs."""
     from . import icons
     signed = install.signed_path()
     try:
@@ -3895,6 +3960,7 @@ def prune_files():
     # Since 1.6.30 a signed IPA is kept for export: only the ones no installed
     # app points at go (a task that stopped, or a re-signing's predecessor).
     pointed = {os.path.basename(getattr(e, "signed_ipa", "") or "") for e in entries}
+    pointed |= {os.path.basename(n) for n in keep_names if n}
     try:
         kept_names = os.listdir(install.signed_dir())
     except OSError:

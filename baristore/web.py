@@ -647,7 +647,8 @@ def _options(r):
                            use_cert_id=r.get("use_cert_id") is True, app_name=_s(r, "app_name"),
                            workspace_note=_s(r, "workspace_note"), bundle_id=_s(r, "bundle_id"),
                            extended_virtual_addressing=r.get("extended_virtual_addressing") is True,
-                           plugins=r.get("plugins") if isinstance(r.get("plugins"), list) else None)
+                           plugins=r.get("plugins") if isinstance(r.get("plugins"), list) else None,
+                           custom_version=_s(r, "custom_version"))
 
 
 # The actions the log has no use for: those that read, poll or follow the page, and those that start a task, whose
@@ -794,6 +795,7 @@ def action(app, r, web):
             return started("Adding sources", lambda a: a.import_sources(urls), retry=False, renew=False)
         if name in ("install", "install_local"):
             chosen = _options(r)
+            sign_only = r.get("sign_only") is True
             extra = {"review": r} if r.get("processors") else {}
             if _s(r, "signer") not in ("", "apple") and chosen.increased_memory:
                 from . import enterprise
@@ -803,10 +805,12 @@ def action(app, r, web):
         if name == "install":
             key, index, reuse, opts, signer = _s(r, "key"), _int(r, "version"), _reuse(app, r), chosen, \
                 _s(r, "signer")
-            return started("Installing %s" % _s(r, "name"), lambda a: a.install_version(key, index, opts, reuse, signer, _s(r, "offer"), **extra))
+            page_title = "Signing %s" % _s(r, "name") if sign_only else "Installing %s" % _s(r, "name")
+            return started(page_title, lambda a: a.install_version(key, index, opts, reuse, signer, _s(r, "offer"), sign_only=sign_only, **extra))
         if name == "install_local":
             path, reuse, opts, signer, url = _s(r, "path"), _reuse(app, r), chosen, _s(r, "signer"), _s(r, "url")
-            return started("Installing %s" % _s(r, "name"), lambda a: a.install_local(path, opts, reuse, signer, url, **extra))
+            page_title = "Signing %s" % _s(r, "name") if sign_only else "Installing %s" % _s(r, "name")
+            return started(page_title, lambda a: a.install_local(path, opts, reuse, signer, url, sign_only=sign_only, **extra))
         if name == "ipa_fetch":
             try:
                 url = links.url(_s(r, "url"))
@@ -835,7 +839,8 @@ def action(app, r, web):
         if name == "install_signed_again":
             bid = _s(r, "bundle_id")
             return started("Installing %s" % _s(r, "name"), lambda a: a.install_signed_again(bid),
-                           {"action": "install_signed_again", "bundle_id": bid, "name": _s(r, "name")})
+                           {"action": "install_signed_again", "bundle_id": bid, "name": _s(r, "name"),
+                            "from_signing": r.get("from_signing") is True})
         if name == "export_signed_ipa":
             return ok(app.export_signed_ipa(_s(r, "bundle_id")))
         if name == "save_records":

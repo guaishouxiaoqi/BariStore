@@ -1167,5 +1167,9 @@
  "this .deb has no data.tar member": "this .deb has no data.tar member",
  "no .dylib was found in this .deb": "no .dylib was found in this .deb",
  "this .deb cannot be read: {0}": "this .deb cannot be read: {0}",
- "{0} needs {1}, which this device does not have: the app would quit on launch": "{0} needs {1}, which this device does not have: the app would quit on launch"
+ "{0} needs {1}, which this device does not have: the app would quit on launch": "{0} needs {1}, which this device does not have: the app would quit on launch",
+ "Signing {0}": "Signing {0}",
+ "{0} signed": "{0} signed",
+ "Installing": "Installing",
+ "Couldn't sign {0}": "Couldn't sign {0}"
 }

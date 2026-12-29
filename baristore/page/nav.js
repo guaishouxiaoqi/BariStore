@@ -399,6 +399,7 @@ function pickSwipe(dx) {
     return "exit";
   }
   const under = drawUnder();
+  if (cur()?.kind === "signing" && S?.task?.done) act("dismiss", {}, false);
   startSlide("back", topLayer(), under, 0, null, (done) => { if (done) popNow(); });
   touch.start = 0;
   return "back";

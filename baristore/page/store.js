@@ -729,13 +729,14 @@ function install() {
       return;
     }
     haptic();
-    // 1.6.32: "Sign and install" opens the signing page (over this page, choices kept);
-    // the task that follows is shown there, log and all.
+    // 1.6.32: "Sign and install" opens the signing page (over this page, choices kept).
+    // 1.6.34: this stage only signs and keeps the package; installing waits for the
+    // page's own Install (the sheet's "Install now" or the foot's Install).
     signLog = { since: 0, lines: [], asked: 0 };
     signAsked = "";
     push({ kind: "signing", name: a.name, app_name: p.opts.app_name || "", bundle_id: a.bundle_id || "",
            icon_url: a.icon_url || a.icon || "", icon: a.icon || "" });
-    const r = await act("install", { key: a.key, version, offer, name: a.name, signer, ...signed });
+    const r = await act("install", { key: a.key, version, offer, name: a.name, signer, sign_only: true, ...signed });
     if (!r.ok) toast(r.message, true);
   });
 }
@@ -888,7 +889,7 @@ function installLocal() {
     signAsked = "";
     push({ kind: "signing", name: ipa.name, app_name: p.opts.app_name || "", bundle_id: ipa.bundle_id || "",
            icon_url: ipa.icon_url || "", icon: "" });
-    const r = await act("install_local", { path: ipa.path, name: ipa.name, url: ipa.url || "", signer, ...signed });
+    const r = await act("install_local", { path: ipa.path, name: ipa.name, url: ipa.url || "", signer, sign_only: true, ...signed });
     if (!r.ok) toast(r.message, true);
   });
 }

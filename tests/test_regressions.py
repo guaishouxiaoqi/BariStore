@@ -424,6 +424,52 @@ class KeptSigned(Changes):
         job.assert_called_once()
         finish.assert_called_once()
 
+    def _pending(self, e, name):
+        """A just-signed, not-yet-installed app of the signing page (1.6.34):
+        its kept package exists, but no installed record points at it."""
+        self.assertEqual(install.installed(), [])
+        scratch = install.signed_path()
+        Path(scratch).write_bytes(b"just-signed")
+        e.signed_ipa = install.keep_signed(scratch, e.name, e.version)
+        prepared = install.Prepared(os.path.join(install.signed_dir(), e.signed_ipa), 11,
+                                    "example.app", e.expires, e.version, e.ids, False, e.kind, e.cert_serial, [])
+        prepared.signed_name = e.signed_ipa
+        ready = app.Ready(e, prepared, e.signing_options(), False, None)
+        self.app.pending_ready[e.bundle_id] = (object(), ready)
+        return ready
+    def test_signed_but_not_installed_is_kept_and_installable(self):
+        # 1.6.34: prune_files keeps a just-signed package (it is not pointed at by any
+        # installed record yet), and Install now / the foot's Install install that very
+        # package through the pending Ready, without signing again.
+        e = install.Installed(bundle_id="example.app", name="Yattee", version="1.5.1")
+        ready = self._pending(e, "Yattee-1.5.1-20261229-000000-signed.ipa")
+        kept = os.path.join(install.signed_dir(), e.signed_ipa)
+        app.prune_files(self.app._pending_signed_names())
+        self.assertTrue(os.path.isfile(kept), "a just-signed package survives pruning")
+        msg = self.app.export_signed_ipa("example.app")
+        self.assertIn(e.signed_ipa, msg)
+        self.assertEqual(Path(state.exports(), e.signed_ipa).read_bytes(), b"just-signed")
+        job = object()
+        with patch.object(self.app, "job", return_value=job), \
+                patch.object(self.app, "_put", return_value="Yattee is installed.") as put, \
+                patch.object(self.app, "finish", return_value="") as finish:
+            self.assertIn("installed", self.app.install_signed_again("example.app"))
+        self.assertIs(put.call_args.args[1], ready)          # the very Ready that was signed
+        self.assertEqual(put.call_args.args[1].prepared.path, kept)
+        self.assertEqual(self.app.pending_ready, {})          # consumed by installing
+        finish.assert_called()
+    def test_dismiss_forgets_the_pending_package(self):
+        # 1.6.34: leaving the signing page dismisses its task; the pending install is
+        # forgotten, so the next prune drops the package nobody points at any more.
+        e = install.Installed(bundle_id="example.app", name="Yattee", version="1.5.1")
+        self._pending(e, "Yattee-1.5.1-20261229-000000-signed.ipa")
+        kept = os.path.join(install.signed_dir(), e.signed_ipa)
+        self.app.i["task"] = {"done": True, "title": "Yattee signed"}
+        self.app.dismiss_task()
+        self.assertEqual(self.app.pending_ready, {})
+        self.assertIsNone(self.app.i["task"])
+        app.prune_files(self.app._pending_signed_names())
+        self.assertFalse(os.path.exists(kept))
     def test_no_kept_ipa_is_said_plainly(self):
         self._entry()
         with self.assertRaises(app.TaskError):

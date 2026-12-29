@@ -416,7 +416,7 @@ class SigningPage(unittest.TestCase):
         self.assertIn('t("Signing finished")', src)
         self.assertIn('t("Install now")', src)
         self.assertIn('label: t("Later")', src)
-        self.assertIn('onclick="goBack()"', src)                     # Close returns to the install page
+        self.assertIn('onclick="leaveSigning()"', src)               # Close consumes the task, then returns
         self.assertIn("/api/tasklog?since=", src)                    # this task's log
         self.assertIn('cur().kind === "signing"', src)               # the square stands down here
 
@@ -442,6 +442,49 @@ class SigningPage(unittest.TestCase):
         self.assertIn(".signfoot .btn { flex: none; width: auto;", css)  # not width: 100%
         boot = self._page("boot.js")
         self.assertIn('cur()?.kind === "signing" && before.task !== s.task', boot)
+    def test_signing_stage_signs_only(self):
+        # 1.6.34 (真机反馈 "这个流程不对"): entering the signing page must not install.
+        # The install sheet sends sign_only, so the task stops after signing and keeping
+        # the package; installing happens only from the page's own Install.
+        store = self._page("store.js")
+        self.assertEqual(store.count("sign_only: true"), 2)   # install() and installLocal()
+        web = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "baristore", "web.py"), encoding="utf-8").read()
+        self.assertIn('sign_only = r.get("sign_only") is True', web)
+        self.assertIn('page_title = "Signing %s" % _s(r, "name") if sign_only', web)
+        self.assertIn("sign_only=sign_only", web)
+        self.assertIn('custom_version=_s(r, "custom_version")', web)   # the typed version reaches signing
+        app = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "baristore", "app.py"), encoding="utf-8").read()
+        self.assertIn('return "%s is signed." % e.name', app)
+        self.assertIn("self.pending_ready[entry.bundle_id] = (job, ready)", app)
+        self.assertIn('"from_signing": asked.get("sign_only") is True', app)
+    def test_install_now_sheet_has_two_buttons(self):
+        # 1.6.34: the "install it now?" sheet is Later / Install now only (no third Cancel
+        # repeating Later), and it asks only for a signing stage that is not installed yet.
+        src = self._page("dialogs.js")
+        self.assertIn("noCancel: true", src)
+        self.assertIn("a.only || a.noCancel", src)
+        self.assertIn('label: t("Later")', src)
+        self.assertIn('ok: t("Install now")', src)
+        self.assertIn("!task.from_signing) return;", src)      # never for an installed task
+        self.assertIn('from_signing: true', src)               # Install now is marked as the page's
+    def test_leaving_the_signing_page_consumes_its_task(self):
+        # 1.6.34: Close (and a swipe back) dismiss the finished task first, so back on the
+        # install page the 1.6.30 finished square (export / install again / Done) cannot pop
+        # up again; a done from_signing task never draws that square anywhere.
+        src = self._page("dialogs.js")
+        self.assertIn('onclick="leaveSigning()"', src)
+        self.assertIn('act("dismiss", {}, false).then(() => goBack())', src)
+        self.assertIn('task?.done && task.from_signing', src)
+        nav = self._page("nav.js")
+        self.assertIn('cur()?.kind === "signing" && S?.task?.done) act("dismiss", {}, false)', nav)
+    def test_signing_page_shows_signed_before_installed(self):
+        # 1.6.34: only after Install now does the page say installed; before that it says
+        # signing finished, and the foot's Install is disabled while installing.
+        src = self._page("dialogs.js")
+        self.assertIn('return task.from_signing ? "installing" : "signing";', src)
+        self.assertIn('s === "signed" ? t("Signing finished")', src)
+        self.assertIn('state === "signed"', src)
+        self.assertIn('const installing = task && !task.done && task.from_signing;', src)
 
 
 if __name__ == "__main__":

@@ -1101,5 +1101,9 @@
  "no .dylib was found in this .deb": "这个 .deb 里没有找到 .dylib",
  "this .deb cannot be read: {0}": "这个 .deb 读不了：{0}",
  "{0} plugin": "{0} 个插件",
- "{0} needs {1}, which this device does not have: the app would quit on launch": "{0} 需要 {1}，但这台设备上没有这个库：App 打开就会闪退"
+ "{0} needs {1}, which this device does not have: the app would quit on launch": "{0} 需要 {1}，但这台设备上没有这个库：App 打开就会闪退",
+ "Signing {0}": "正在签名 {0}",
+ "{0} signed": "已签名 {0}",
+ "Installing": "正在安装",
+ "Couldn't sign {0}": "无法签名 {0}"
 }
