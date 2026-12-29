@@ -451,9 +451,22 @@ async function showLog(p, checks) {
   p.text = r.message;
   render();
 }
+/** 1.6.40: clear the log behind a confirmation (it cannot be undone), then
+ *  show the emptied record at once. Cancelling the question changes
+ *  nothing; a task running behind this page keeps running and its later
+ *  lines still append. */
+function confirmClearLog() {
+  ask({ title: t("Clear the log?"), message: t("Deletes the log lines kept so far. This cannot be undone. A task that is running keeps running, and its new lines are kept."),
+    ok: t("Clear log"), danger: true, run: clearLog });
+}
+async function clearLog() {
+  const r = await act("clear_log");
+  if (!r.ok) { toast(r.message, true); return; }
+  if (cur()?.kind === "log") await showLog(cur(), false);
+}
 VIEWS.log = (p) => pageHtml(t("Log"), `<p class="foot" style="padding-top:0">${t("No password, token or key is in here.")}</p>
   <div style="padding:12px 16px 0"><textarea class="log" readonly dir="ltr">${esc(p.text || "")}</textarea></div>
-  <div class="btns"><button class="btn" onclick="copyLog()">${t("Copy")}</button><button class="btn sec" onclick="showLog(cur(), true)">${t("Run checks")}</button></div>`);
+  <div class="btns"><button class="btn" onclick="copyLog()">${t("Copy")}</button><button class="btn sec" onclick="showLog(cur(), true)">${t("Run checks")}</button><button class="btn sec bad" onclick="confirmClearLog()">${t("Clear log")}</button></div>`);
 async function copyLog() {
   try { await navigator.clipboard.writeText(cur().text || ""); toast("Copied. Paste it where you asked for help."); }
   catch (e) {

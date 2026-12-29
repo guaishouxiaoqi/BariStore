@@ -654,7 +654,7 @@ def _options(r):
 # The actions the log has no use for: those that read, poll or follow the page, and those that start a task, whose
 # "task: start" line says it.
 QUIET = frozenset((
-    "answer", "check", "cache_size", "log", "checks", "front", "history", "bridge_bar", "window_shows", "app_ids",
+    "answer", "check", "cache_size", "log", "checks", "clear_log", "front", "history", "bridge_bar", "window_shows", "app_ids",
     "ipa_info", "check_self_update", "check_updates", "lc_apps", "certificates", "kept_certificates", "switch_files",
     "catalog_refresh", "copy", "dismiss", "wait_check", "link_done", "open_link", "open_shortcuts", "clashmi_profile",
     "pair", "login", "reauthenticate", "sources_import", "install", "install_local", "ipa_fetch", "lc_install", "lc_install_local",
@@ -1027,6 +1027,14 @@ def action(app, r, web):
             return ok(doctor.report(app, False))
         if name == "checks":
             return ok(doctor.report(app, True))
+        if name == "clear_log":
+            # 1.6.40: Options › Log › Clear log. Truncates the log file in
+            # place (see log.clear); a running task keeps running and its
+            # later lines append after the marker. The page re-reads the
+            # log right after, so it shows the emptied record at once.
+            from . import log as _log
+            _log.clear()
+            return ok("Log cleared.")
         if name == "reset":
             app.reset()
             return ok("reset")

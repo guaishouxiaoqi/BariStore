@@ -1174,5 +1174,9 @@
  "Signing {0}": "Signing {0}",
  "{0} signed": "{0} signed",
  "Installing": "Installing",
- "Couldn't sign {0}": "Couldn't sign {0}"
+ "Couldn't sign {0}": "Couldn't sign {0}",
+ "Clear log": "Limpar o registro",
+ "Clear the log?": "Limpar o registro?",
+ "Deletes the log lines kept so far. This cannot be undone. A task that is running keeps running, and its new lines are kept.": "Apaga as linhas do registro guardadas até agora. Não há como desfazer. Uma tarefa em andamento continua, e suas novas linhas são mantidas.",
+ "Log cleared.": "Registro limpo."
 }

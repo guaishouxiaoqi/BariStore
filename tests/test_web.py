@@ -264,6 +264,88 @@ class Web(unittest.TestCase):
         self.action(action="source_off", url="https://example.invalid/a.json", off=True)
         self.assertIn("page: source_off", said)
 
+    def test_clear_log_empties_file_and_recent_and_appends_after(self):
+        # 1.6.40: Options › Log › Clear log truncates the log file in place
+        # (the held handle stays valid), empties the in-memory recent lines
+        # the signing page and `baristore log` read, and leaves one marker;
+        # later lines append right after it with no hole.
+        from baristore import doctor, log as log_mod
+        path = state.path("baristore.log")
+        log_mod.line("install: before clear one")
+        log_mod.line("install: before clear two")
+        with open(path, encoding="utf-8") as f:
+            self.assertIn("before clear one", f.read())
+        got = self.action(action="clear_log")
+        self.assertEqual(got, {"ok": True, "message": "Log cleared."})
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+        self.assertNotIn("before clear", text)
+        self.assertEqual([ln.split(" ", 1)[1] for ln in text.splitlines()], ["log: cleared"])
+        self.assertEqual([ln.split(" ", 1)[1] for ln in log_mod.recent()], ["log: cleared"])
+        # Later writes append cleanly (no NUL hole from the old offset).
+        log_mod.line("install: after clear")
+        with open(path, "rb") as f:
+            raw = f.read()
+        self.assertNotIn(b"\x00", raw)
+        self.assertIn(b"after clear", raw)
+        self.assertLess(raw.index(b"log: cleared"), raw.index(b"after clear"))
+        # The doctor report (the Log page and `baristore log`) reads the
+        # emptied file without error and shows only the new record.
+        report = doctor.report(self.app, False)
+        self.assertIn("log: cleared", report)
+        self.assertIn("after clear", report)
+        self.assertNotIn("before clear", report)
+        # Clearing an already-empty log is harmless and still leaves the marker.
+        self.assertTrue(self.action(action="clear_log")["ok"])
+        with open(path, encoding="utf-8") as f:
+            self.assertEqual([ln.split(" ", 1)[1] for ln in f.read().splitlines()], ["log: cleared"])
+
+    def test_clear_log_does_not_interrupt_a_running_task(self):
+        # 1.6.40: clearing while a task runs empties the history only; the
+        # task keeps running and its later lines still land in the log.
+        from baristore import log as log_mod
+        release = threading.Event()
+
+        def job(app):
+            release.wait(10)
+            log_mod.line("task: still running after clear")
+            return "held"
+
+        self.assertTrue(self.app.spawn("Holding clear", {"action": "update", "bundle_id": "com.x"}, job))
+        try:
+            self.assertTrue(self.app.busy())
+            got = self.action(action="clear_log")
+            self.assertEqual(got, {"ok": True, "message": "Log cleared."})
+            self.assertTrue(self.app.busy())
+        finally:
+            release.set()
+        for _ in range(100):
+            if not self.app.busy():
+                break
+            threading.Event().wait(0.05)
+        self.action(action="dismiss")
+        with open(state.path("baristore.log"), encoding="utf-8") as f:
+            text = f.read()
+        self.assertIn("log: cleared", text)
+        self.assertIn("still running after clear", text)
+
+    def test_the_log_page_offers_clear_behind_a_confirmation(self):
+        # 1.6.40: the button sits with Copy / Run checks, asks first (danger,
+        # cancelling changes nothing), and only the confirmed run calls the
+        # backend and re-reads the emptied log.
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        with open(os.path.join(root, "baristore", "page", "options.js"), encoding="utf-8") as f:
+            options = f.read()
+        self.assertIn('class="btn sec bad" onclick="confirmClearLog()">${t("Clear log")}', options)
+        self.assertLess(options.index('onclick="copyLog()"'), options.index('onclick="confirmClearLog()"'))
+        self.assertIn("function confirmClearLog()", options)
+        self.assertIn('ask({ title: t("Clear the log?")', options)
+        self.assertIn("danger: true, run: clearLog", options)
+        self.assertIn('act("clear_log")', options)
+        self.assertIn("showLog(cur(), false)", options)
+        # The backend action exists and stays quiet in the page log like log/checks.
+        self.assertIn('"clear_log"', open(os.path.join(root, "baristore", "web.py"), encoding="utf-8").read())
+
     def test_key_and_host(self):
         r, data = self.request("GET", "/%s/" % KEY)
         self.assertEqual(r.status, 200)

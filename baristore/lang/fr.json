@@ -1174,5 +1174,9 @@
  "Signing {0}": "Signing {0}",
  "{0} signed": "{0} signed",
  "Installing": "Installing",
- "Couldn't sign {0}": "Couldn't sign {0}"
+ "Couldn't sign {0}": "Couldn't sign {0}",
+ "Clear log": "Effacer le journal",
+ "Clear the log?": "Effacer le journal ?",
+ "Deletes the log lines kept so far. This cannot be undone. A task that is running keeps running, and its new lines are kept.": "Supprime les lignes du journal conservées jusqu'ici. C'est irréversible. Une tâche en cours continue, et ses nouvelles lignes sont conservées.",
+ "Log cleared.": "Journal effacé."
 }

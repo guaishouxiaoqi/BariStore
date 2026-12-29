@@ -75,3 +75,49 @@ def line(text):
 def recent():
     with _lock:
         return list(_recent)
+
+
+def clear():
+    """1.6.40: empties the log (Options › Log › Clear log) so a fresh problem
+    starts from a clean record. Truncates the held file in place under the
+    write lock — never unlinks it — so the handle other code holds stays
+    valid and later lines append at the (now zero) end with no hole; the
+    in-memory recent lines go too, so the signing page, `baristore log`
+    and the doctor report all show the same emptied log. One marker line
+    is written so the emptiness itself is on the record. A running task
+    is untouched: its later lines simply append after the marker."""
+    global _file
+    with _lock:
+        path = state.path("baristore.log")
+        try:
+            os.makedirs(state.home(), exist_ok=True)
+            if _file is None:
+                _file = open(path, "a", encoding="utf-8")
+            _file.flush()
+            _file.seek(0)
+            _file.truncate(0)
+            _file.flush()
+        except OSError:
+            try:
+                if _file is not None:
+                    _file.close()
+            except OSError:
+                pass
+            _file = None
+            try:
+                with open(path, "w", encoding="utf-8"):
+                    pass
+            except OSError:
+                pass
+        _recent.clear()
+        entry = "%s %s" % (stamp(), "log: cleared")
+        if os.environ.get("BARISTORE_ECHO"):
+            print(entry, file=sys.stderr, flush=True)
+        try:
+            if _file is None:
+                _file = open(path, "a", encoding="utf-8")
+            _file.write(entry + "\n")
+            _file.flush()
+        except OSError:
+            _file = None
+        _recent.append(entry)
