@@ -39,7 +39,9 @@ async function poll() {
     if (want !== LANG_CODE) await useLanguage(want);
     if (wasSetup && !needsSetup()) { stacks.setup = [{ kind: "setup" }]; motion = "tab"; }
     // Only what shows over the page changed (a task's step, its progress): that alone is drawn again (M15).
-    if (booted && before && !motion && overOnly(before, s)) { renderOverlay(); if (exitOpen) drawExit(); return; }
+    // The signing page is itself a task's face, so a changed task is drawn into it as well (1.6.33:
+    // only refreshing the overlay left its status, foot and "install it now?" sheet stale).
+    if (booted && before && !motion && overOnly(before, s) && !(cur()?.kind === "signing" && before.task !== s.task)) { renderOverlay(); if (exitOpen) drawExit(); return; }
     render();
   } catch (e) {
     // Starting again into a new build (after an update), making its listener again (after iOS took it), or gone.

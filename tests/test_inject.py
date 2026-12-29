@@ -426,6 +426,23 @@ class SigningPage(unittest.TestCase):
         self.assertIn('route == "/api/tasklog"', src)
         self.assertIn("from .log import recent", src)
 
+    def test_signing_page_layout_holds_the_viewport(self):
+        # 1.6.33 (真机反馈): the page layer scrolled with the signing page in it, so the Close
+        # head scrolled off the top, the foot (file name + Share + Install) sat below the fold —
+        # and .btn's width: 100% pushed Install off the right edge — while the log's max-height
+        # left a blank gap under it and cut its last line. The page must now be exactly one
+        # viewport tall with the layer locked, the log taking the rest of the height, and the
+        # foot's buttons content-width. A changed task must also redraw the page itself, or its
+        # status, foot and "install it now?" sheet never appear (poll only refreshed the overlay).
+        css = self._page("screens.css")
+        self.assertIn(".pg:has(> .sc > .pc > .signpage)", css)       # the layer does not scroll
+        self.assertIn("height: calc(100dvh - 90px)", css)            # one viewport, exactly
+        self.assertIn(".signlog { flex: 1; min-height: 0;", css)     # the log takes what is left
+        self.assertNotIn("max-height: 46vh", css)                    # no cap leaving a gap under it
+        self.assertIn(".signfoot .btn { flex: none; width: auto;", css)  # not width: 100%
+        boot = self._page("boot.js")
+        self.assertIn('cur()?.kind === "signing" && before.task !== s.task', boot)
+
 
 if __name__ == "__main__":
     unittest.main()
