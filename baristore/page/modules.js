@@ -344,11 +344,12 @@ async function reviewExtendedVirtualAddressing(app,o,signer,then){
     }
     return then();
   }
-  ask({title:t("Extended Virtual Addressing"),message:t("This provisioning profile allows Extended Virtual Addressing. Enable it for this app?"),
-    html:()=>`<div class="card"><div class="li"><div class="grow"><div>${t("Use Extended Virtual Addressing")}</div></div>
-      <label class="switch"><input type="checkbox" id="extended-va" ${o.extended_virtual_addressing?"checked":""}><span></span></label></div></div>`,
-    ok:t("Continue"),check:()=>{o.extended_virtual_addressing=!!$("#extended-va")?.checked;
-      if(p.opts)p.opts.extended_virtual_addressing=o.extended_virtual_addressing;return true;},run:then});
+  // 1.6.43: no routine "enable it?" question any more — the Advanced row
+  // (store.js, evaRow) already holds the choice in the same persisted opt,
+  // so an authorized profile simply proceeds. Only the mismatch above
+  // (saved setting on, profile/device not allowing it) still asks, and
+  // signing re-checks before anything is written into entitlements.
+  then();
 }
 function reviewInstall(app,o,then){
   const p=cur(), startRev=mods.rev;

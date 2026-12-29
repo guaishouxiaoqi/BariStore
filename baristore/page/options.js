@@ -450,6 +450,13 @@ async function showLog(p, checks) {
   const r = await act(checks ? "checks" : "log");
   p.text = r.message;
   render();
+  // 1.6.43 (真机录屏复现): the report is one long text whose newest lines
+  // (the log tail, and the "log: cleared" marker after a clear) sit at the
+  // very bottom, while the box opens scrolled to its top — the doctor
+  // header, identical before and after a clear. The owner read that top
+  // and reported "日志清不掉". Land on the newest lines instead.
+  const box = $("textarea.log");
+  if (box) box.scrollTop = box.scrollHeight;
 }
 /** 1.6.40: clear the log behind a confirmation (it cannot be undone), then
  *  show the emptied record at once. Cancelling the question changes
@@ -463,6 +470,10 @@ async function clearLog() {
   const r = await act("clear_log");
   if (!r.ok) { toast(r.message, true); return; }
   if (cur()?.kind === "log") await showLog(cur(), false);
+  // 1.6.43: say plainly that it worked, so a cleared log cannot be mistaken
+  // for an uncleared one (the backend already emptied file + memory in
+  // 1.6.40–1.6.42; only the view hid the marker at the bottom).
+  toast(t("Log cleared."));
 }
 VIEWS.log = (p) => pageHtml(t("Log"), `<p class="foot" style="padding-top:0">${t("No password, token or key is in here.")}</p>
   <div style="padding:12px 16px 0"><textarea class="log" readonly dir="ltr">${esc(p.text || "")}</textarea></div>

@@ -385,6 +385,7 @@ function advancedHtml(app, p) {
         o.main_profile && !o.remove_extensions, o.remove_extensions, sq("idc", COLOURS.blue))}
       ${toggleRow("opt:increased_memory",t("Increased Memory Limit"),t("More memory for emulators and LiveContainer, where the device supports it."),
         o.increased_memory, !S.setup.signed_in && !S.setup.enterprise.some(c=>c.memory && c.expires*1000>Date.now()) && !o.increased_memory, sq("cpu",COLOURS.orange))}
+      ${evaRow(app, p)}
       ${!S.setup.enterprise.length ? "" : toggleRow("opt:keep_id", t("Keep original ID"),
         t("The original ID may be needed for notifications. The App Store copy cannot coexist."),
         o.keep_id && !o.bundle_id && !o.use_cert_id, !!o.bundle_id || o.use_cert_id, sq("bell", COLOURS.red))}
@@ -393,6 +394,24 @@ function advancedHtml(app, p) {
         ${o.icon ? `<button class="get" onclick="const o = cur().opts; o.icon = ''; o.icon_url = ''; render()">${t("Reset")}</button>` : ""}
         <button class="get" onclick="choosePageIcon()">${t("Choose")}</button></div></div>
     ${pluginsRows(p)}${processorRows(p)}${appIds}</div>`;
+}
+/** 1.6.43: Extended Virtual Addressing as a resident Advanced row (owner: "也放在高级配置中，不然操作有点复杂").
+ *  It reads/writes the same persisted opt the signing-time review and the profile check already use
+ *  (extended_virtual_addressing, inherited via copyDefaults and shown in advancedSummary) — no new storage.
+ *  Eligibility is not widened: the row is disabled with its reason when this copy cannot use it (a
+ *  LiveContainer copy, or a device below iOS 14), and the signing-time check still verifies the actual
+ *  profile before signing; a mismatch there keeps its "continue without it / stop" confirmation.
+ *  Whether the chosen profile authorizes it is only known at signing time, so an enabled row the profile
+ *  rejects is stopped there, never written into entitlements. */
+function evaRow(app, p) {
+  const o = p.opts;
+  const version = p.kind === "app" ? app.versions?.[p.v] : null;
+  const liveContainer = !!version?.copy || isLc(app?.bundle_id);
+  if (liveContainer) return toggleRow("opt:extended_virtual_addressing", t("Extended Virtual Addressing"),
+    t("Extended Virtual Addressing is not available for LiveContainer copies."), false, true, sq("layers", COLOURS.teal));
+  return toggleRow("opt:extended_virtual_addressing", t("Extended Virtual Addressing"),
+    t("Uses the extended virtual address space when the signing profile allows it."),
+    o.extended_virtual_addressing, false, sq("layers", COLOURS.teal));
 }
 /** Advanced, closed: what it holds in one line. */
 function advancedSummary(app, p) {

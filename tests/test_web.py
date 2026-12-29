@@ -218,9 +218,9 @@ class Web(unittest.TestCase):
                 "Enter a valid Bundle ID, such as com.example.app.", "Install as a separate app?",
                 "Changing the Bundle ID installs a separate app; the current app and its data remain installed.",
                 "Invalid signing options.", "LiveContainer apps are managed separately.",
-                "Extended Virtual Addressing", "Use Extended Virtual Addressing",
+                "Extended Virtual Addressing",
+                "Uses the extended virtual address space when the signing profile allows it.",
                 "This profile does not allow Extended Virtual Addressing.",
-                "This provisioning profile allows Extended Virtual Addressing. Enable it for this app?",
                 "Could not verify Extended Virtual Addressing for this profile.",
                 "This device needs iOS 14 or later for Extended Virtual Addressing.",
                 "Extended Virtual Addressing is not available for LiveContainer copies.",
@@ -457,6 +457,71 @@ class Web(unittest.TestCase):
         self.assertIn("showLog(cur(), false)", options)
         # The backend action exists and stays quiet in the page log like log/checks.
         self.assertIn('"clear_log"', open(os.path.join(root, "baristore", "web.py"), encoding="utf-8").read())
+        # 1.6.43 (owner's screen recording): the emptied record's marker is
+        # the LAST line of a long report, and the box used to open scrolled
+        # to the (unchanged) doctor header — so a successful clear looked
+        # exactly like no clear at all. The page now lands on the newest
+        # lines when a report is shown, and says the clear worked.
+        self.assertIn("box.scrollTop = box.scrollHeight", options)
+        self.assertIn('toast(t("Log cleared."))', options)
+
+    def test_clear_log_by_the_recording_steps_stays_cleared_everywhere(self):
+        # 1.6.43: the owner's 1.6.42 screen recording, replayed through the
+        # real endpoints — open the Log page (act log), confirm the clear
+        # (act clear_log), re-read at once, again after a pause, and again
+        # as if re-entering the page. The backend was already correct
+        # (file, Log page and `baristore log` agree: marker + new lines
+        # only); this pins that agreement so the remaining defect — the
+        # view hiding the marker at the bottom of the box — cannot return
+        # wearing a backend disguise.
+        from baristore import doctor, log as log_mod
+        path = state.path("baristore.log")
+        for i in range(30):
+            log_mod.line("install: recording-era line %02d" % i)
+        before = self.action(action="log")
+        self.assertTrue(before["ok"])
+        self.assertIn("recording-era line 00", before["message"])
+        self.assertIn("recording-era line 29", before["message"])
+        self.assertEqual(self.action(action="clear_log"), {"ok": True, "message": "Log cleared."})
+        log_mod.line("page: first line after the clear")
+        for _ in range(3):
+            report = self.action(action="log")["message"]
+            self.assertNotIn("recording-era", report)
+            self.assertIn("log: cleared", report)
+            self.assertIn("first line after the clear", report)
+            self.assertLess(report.index("log: cleared"), report.index("first line after the clear"))
+            time.sleep(0.2)
+        self.assertNotIn("recording-era", doctor.report(self.app, False))
+        with open(path, encoding="utf-8") as f:
+            self.assertNotIn("recording-era", f.read())
+
+    def test_extended_virtual_addressing_lives_in_advanced_without_a_routine_question(self):
+        # 1.6.43 (owner: "也放在高级配置中，不然操作有点复杂"): the choice is
+        # a resident Advanced row bound to the same persisted opt (inherited
+        # by copyDefaults, summarized when closed, sent with the install),
+        # the routine install-time "enable it?" question is gone, and the
+        # only remaining question is the safety one — a saved ON that the
+        # actual profile/device rejects. A LiveContainer copy's row is
+        # disabled with its reason; eligibility is not widened.
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        def page(name):
+            with open(os.path.join(root, "baristore", "page", name), encoding="utf-8") as f:
+                return f.read()
+        store, modules = page("store.js"), page("modules.js")
+        self.assertIn("function evaRow(app, p)", store)
+        self.assertIn("${evaRow(app, p)}", store)
+        self.assertIn('toggleRow("opt:extended_virtual_addressing", t("Extended Virtual Addressing")', store)
+        self.assertIn("o.extended_virtual_addressing, false, sq(", store)
+        self.assertIn('t("Extended Virtual Addressing is not available for LiveContainer copies.")', store)
+        self.assertIn("false, true, sq(", store)
+        self.assertIn('if (p.opts.extended_virtual_addressing) parts.push(t("Extended Virtual Addressing"));', store)
+        self.assertIn("o.extended_virtual_addressing = !!copy.options.extended_virtual_addressing;", store)
+        self.assertIn("extended_virtual_addressing: !!o.extended_virtual_addressing", store)
+        self.assertNotIn("Enable it for this app?", modules)
+        self.assertNotIn('id="extended-va"', modules)
+        self.assertIn('ok:t("Continue without Extended Virtual Addressing")', modules)
+        self.assertIn("if(p.opts)p.opts.extended_virtual_addressing=false;", modules)
+        self.assertIn("Extended Virtual Addressing is not available for LiveContainer copies.", modules)
 
     def test_key_and_host(self):
         r, data = self.request("GET", "/%s/" % KEY)
