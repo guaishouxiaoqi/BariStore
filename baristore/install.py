@@ -91,11 +91,14 @@ class Options:
     note kept only in BariStore's local app record; extended_virtual_addressing:
     include the entitlement only when the selected profile grants it and iOS supports it;
     plugins: plugin file ids (baristore.plugins) injected at signing: each .dylib goes into the
-    app's Frameworks/ and the main executable gains a weak load command for it (sign/inject.py)."""
+    app's Frameworks/ and the main executable gains a weak load command for it (sign/inject.py);
+    custom_version: the version written as CFBundleShortVersionString at signing ("" keeps the
+    app's own). CFBundleVersion (the build number) is never touched: refresh identity and update
+    checks compare the pair as the source IPA has them (see app._prepare)."""
 
     def __init__(self, remove_extensions=False, increased_memory=False, icon="", copy="", main_profile=False,
                  keep_id=False, rename="", effects=None, use_cert_id=False, app_name="", workspace_note="",
-                 bundle_id="", extended_virtual_addressing=False, plugins=None):
+                 bundle_id="", extended_virtual_addressing=False, plugins=None, custom_version=""):
         self.remove_extensions, self.increased_memory, self.icon = remove_extensions, increased_memory, icon
         # One custom name (1.6.28): app_name is it, written to both CFBundleName and
         # CFBundleDisplayName. `rename` is only read from old records, as app_name
@@ -117,6 +120,11 @@ class Options:
                 pass
         self.extended_virtual_addressing = extended_virtual_addressing is True
         self.plugins = plugins_mod.clean_ids(plugins)
+        # A version the user typed (1.6.32): letters, digits and . - + _ only, at most 40
+        # characters; anything else is dropped here, and the page refuses it before it gets
+        # this far. An empty value means the app's own version, exactly as before.
+        self.custom_version = "".join(c for c in custom_version if c.isalnum() or c in ".-+_")[:40] \
+            if isinstance(custom_version, str) else ""
 
     def json(self):
         return {"remove_extensions": self.remove_extensions, "increased_memory": self.increased_memory,
@@ -125,7 +133,8 @@ class Options:
                 "use_cert_id": self.use_cert_id, "app_name": self.app_name, "workspace_note": self.workspace_note,
                 "bundle_id": self.bundle_id,
                 "extended_virtual_addressing": self.extended_virtual_addressing,
-                **({"plugins": self.plugins} if self.plugins else {})}
+                **({"plugins": self.plugins} if self.plugins else {}),
+                **({"custom_version": self.custom_version} if self.custom_version else {})}
 
     @classmethod
     def of(cls, d):
@@ -136,7 +145,8 @@ class Options:
                    use_cert_id=d.get("use_cert_id") is True, app_name=text("app_name"),
                    workspace_note=text("workspace_note"), bundle_id=text("bundle_id"),
                    extended_virtual_addressing=d.get("extended_virtual_addressing") is True,
-                   plugins=d.get("plugins") if isinstance(d.get("plugins"), list) else None)
+                   plugins=d.get("plugins") if isinstance(d.get("plugins"), list) else None,
+                   custom_version=text("custom_version"))
 
 
 # Installed: what BariStore keeps of an app it installed (installed.json).
@@ -584,6 +594,9 @@ def read_ipa(ipa_path, opts, team, status, progress):
         modules.apply_resources(ipa, main, opts)
     if opts.app_name:      # the one custom name: internal and display name together
         ipa.rename_app(main, opts.app_name)
+    if opts.custom_version:      # 1.6.32: only CFBundleShortVersionString; the build number stays
+        ipa.set_version(main, opts.custom_version)
+        log("install: version set to %s" % opts.custom_version)
     if opts.icon:
         picture = icons.custom_icon(opts.icon)
         if picture is None:

@@ -28,12 +28,14 @@ function installedSigningTarget(id) {
   return page.signingEdits[id] ||= {
     current_bundle_id: i.bundle_id,
     current_name: i.name,
+    current_version: i.version || "",
     restore_bundle_id: i.original_id || i.bundle_id,
     signer: i.signer,
     allowBundleId: !!i.signer,
     certificateAppId: S.setup.enterprise.find((c) => c.serial === i.signer)?.app_id || "",
     opts: { app_name: i.options?.app_name || i.name, bundle_id: i.options?.bundle_id || "",
-      use_cert_id: !!i.options?.use_cert_id, workspace_note: i.options?.workspace_note || i.workspace_note || "" },
+      use_cert_id: !!i.options?.use_cert_id, workspace_note: i.options?.workspace_note || i.workspace_note || "",
+      custom_version: i.options?.custom_version || "" },
     changed: {},
   };
 }

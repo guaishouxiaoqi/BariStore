@@ -158,7 +158,7 @@ function freshOpts() {
   return { remove_extensions: !!S.settings.remove_extensions, increased_memory: !!S.settings.increased_memory,
            main_profile: mainProfileOn(), keep_id: S.settings.keep_id !== false, reuse_id: null, reuse_extensions: false,
            custom_id: "", bundle_id: "", app_name: "", workspace_note: "", use_cert_id: false, icon: "",
-           icon_url: "", extended_virtual_addressing: false, plugins: [] };
+           icon_url: "", extended_virtual_addressing: false, plugins: [], custom_version: "" };
 }
 /** The app of an install page: a store app, or an added IPA. */
 const pageApp = (p) => p.kind === "local" ? p.ipa : appOf(p.key);
@@ -185,6 +185,7 @@ function copyDefaults(app, p) {
   o.bundle_id = copy.options.bundle_id || "";
   o.icon = copy.options.icon || "";
   o.icon_url = o.icon ? "custom:" + o.icon : "";
+  o.custom_version = copy.options.custom_version || "";
   // Inherit the installed copy's plugins (1.6.31): remember them as this page's
   // starting point, so re-running copyDefaults (a page reopened, another App ID
   // picked) neither resurrects a removed plugin nor counts inherited ones as a
@@ -405,6 +406,7 @@ function advancedSummary(app, p) {
   if (p.opts.use_cert_id) parts.push(t("Use certificate's Bundle ID"));
   if (p.opts.bundle_id) parts.push(t("Edit Bundle ID"));
   if (p.opts.app_name) parts.push(t("Custom app name"));
+  if (p.opts.custom_version) parts.push(t("Custom version"));
   if (p.opts.workspace_note) parts.push(t("Workspace note"));
   if (p.opts.icon) parts.push(t("Your picture"));
   if (p.opts.plugins?.length) parts.push(plural(p.opts.plugins.length, "plugin"));
@@ -503,13 +505,11 @@ function lcOnDevice() {
 }
 // Not on LiveContainer's own pages, its copies' (com.kdt.LiveContainer2, 3) too.
 function hasLiveContainer(app) { return !app?.versions?.some(v=>v.account) && !isLc(app?.bundle_id) && lcOnDevice(); }
-/** The install button: Update or Install again when the new build goes over an installed one. */
+/** The main button (1.6.32): it signs first, then installs, so it says so in every case —
+ *  a new app, an update over an installed one, an app beside LiveContainer. The separate
+ *  "Install to LiveContainer" button beside it is unchanged. */
 function installLabel(app, version, opts) {
-  if (hasLiveContainer(app)) return t("Install on device");
-  const c = idChoice(app, opts);
-  if (!c?.replace) return t("Install");
-  const copy = (S.installed || []).find((i) => i.bundle_id === c.id);
-  return copy && version && copy.version !== version ? t("Update") : t("Install again");
+  return t("Sign and install");
 }
 /** A version's name: its track as its source names it ("Nightly", in every language), "Stable" beside tracks,
  *  else its source. */
@@ -553,6 +553,15 @@ function currentInstallName(p) {
   const app = appOf(p.key);
   return app?.versions[p.v]?.app_name || app?.name || "";
 }
+/** The version an install page shows: the custom one when set (1.6.32), else the app's own.
+ *  For a re-sign from My Apps (a `target`, no kind) the installed record's version is the
+ *  starting point. */
+function currentInstallVersion(p) {
+  if (p.opts.custom_version) return p.opts.custom_version;
+  if (p.kind === "local") return p.ipa.version || "";
+  if (p.kind === "app") { const app = appOf(p.key); return app?.versions[p.v]?.version || ""; }
+  return p.current_version || "";
+}
 function installBundleId(p) {
   const o = p.opts, app = pageApp(p);
   if (o.bundle_id) return o.bundle_id;
@@ -567,6 +576,25 @@ function editAppName(p) {
     check: () => { value = $("#edit-app-name")?.value || ""; return true; },
     run: () => { p.opts.app_name = value.trim().slice(0, 80); p.changed ||= {}; p.changed.app_name = true; render(); } });
   focusEditor("edit-app-name");
+}
+/** Edit version (1.6.32), like Edit Bundle ID: prefilled with the version the page shows,
+ *  checked before it is kept (trimmed, non-empty, at most 40 characters of letters, digits
+ *  and . - + _), and Reset clears it back to the app's own version. Only
+ *  CFBundleShortVersionString is written at signing; the build number is untouched. */
+function editVersion(p) {
+  let value = currentInstallVersion(p);
+  ask({ title: "Edit version", ok: "OK",
+    html: () => `<input class="field" id="edit-version" maxlength="40" dir="ltr" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="off" value="${esc(value)}" onkeydown="if(event.key==='Enter')confirmed()">
+      <p>${t("Only the version number shown in Settings changes; the build number stays as it is.")}</p>`,
+    check: () => {
+      value = $("#edit-version")?.value.trim() || "";
+      const valid = !!value && value.length <= 40 && [...value].every((c) => /[A-Za-z0-9.\-+_]/.test(c));
+      if (!valid) { toast(t("Enter a valid version, such as 1.5.1."), true); return false; }
+      return true;
+    },
+    run: () => { p.opts.custom_version = value; p.changed ||= {}; p.changed.custom_version = true; render(); },
+    other: { label: t("Reset"), run: () => { p.opts.custom_version = ""; p.changed ||= {}; p.changed.custom_version = true; render(); } } });
+  focusEditor("edit-version");
 }
 function editBundleId(p) {
   let value = installBundleId(p);
@@ -611,6 +639,7 @@ function openInstallEditMenu(button, target) {
   const p = target || cur();
   const items = [
     { id: "name", label: t("Edit app name"), icon: "edit" },
+    { id: "version", label: t("Edit version"), icon: "edit" },
     ...(p.allowBundleId === false ? [] : [
       { id: "bundle", label: t("Edit Bundle ID"), icon: "idc" },
       { id: "cert", label: t("Use certificate's Bundle ID"), icon: "cert" },
@@ -619,6 +648,7 @@ function openInstallEditMenu(button, target) {
   ];
   openActionMenu(button, items, (id) => {
     if (id === "name") editAppName(p);
+    else if (id === "version") editVersion(p);
     else if (id === "bundle") editBundleId(p);
     else if (id === "cert") useCertificateBundleId(p);
     else if (id === "note") editWorkspaceNote(p);
@@ -652,7 +682,7 @@ VIEWS.app = (p) => {
   return installBar(a, p, v?.version) + installHead(a, p, { title: v?.app_name || a.name, sub: a.developer || shortText(a), version: v?.version, lc: "installToLc()" })
     + (v?.warning ? `<div class="notice">${esc(tr(v.warning))}</div>` : "")
     + (tooOld(v?.min_os) ? `<div class="notice bad">${t("This version needs iOS {0}; this device has {1}.", esc(v.min_os), esc(S.ios))}</div>` : "")
-    + `<div class="facts">${versionFact(v.version || "—", installedOf(idChoice(a, p.opts)?.id)?.version)}${factBox(t("Size"), v?.size ? Math.round(v.size / 1e6) + " MB" : "—")}
+    + `<div class="facts">${versionFact(currentInstallVersion(p) || v.version || "—", installedOf(idChoice(a, p.opts)?.id)?.version)}${factBox(t("Size"), v?.size ? Math.round(v.size / 1e6) + " MB" : "—")}
       ${factBox(t("Extensions"), ext)}${factBox(a.module?t("Module"):t("Source"), v?.source || "")}</div>`
     + (a.versions.length > 1 ? versionPicker(a, p, v) : "")
     + (shots.length ? `<div class="shots">${shots.map((u, i) => `<button class="pic${shownPics.has(u) ? "" : " loading"}" aria-label="${t("Screenshots")}" onclick="openViewer(${i})">${pic(u, true)}</button>`).join("")}</div>` : "")
@@ -677,6 +707,7 @@ function installOpts(app, p) {
            keep_id: !!o.keep_id && !o.use_cert_id && !o.bundle_id,
            use_cert_id: !!o.use_cert_id, bundle_id: o.bundle_id, app_name: o.app_name, workspace_note: o.workspace_note,
            extended_virtual_addressing: !!o.extended_virtual_addressing, plugins: [...(o.plugins || [])],
+           custom_version: o.custom_version || "",
            reuse_id: c?.custom ? "" : c?.id || "", custom_id: c?.custom ? o.custom_id.trim() : "",
            reuse_extensions: !!(o.reuse_extensions && extensionsToo(c, p)?.ok) };
 }
@@ -698,6 +729,12 @@ function install() {
       return;
     }
     haptic();
+    // 1.6.32: "Sign and install" opens the signing page (over this page, choices kept);
+    // the task that follows is shown there, log and all.
+    signLog = { since: 0, lines: [], asked: 0 };
+    signAsked = "";
+    push({ kind: "signing", name: a.name, app_name: p.opts.app_name || "", bundle_id: a.bundle_id || "",
+           icon_url: a.icon_url || a.icon || "", icon: a.icon || "" });
     const r = await act("install", { key: a.key, version, offer, name: a.name, signer, ...signed });
     if (!r.ok) toast(r.message, true);
   });
@@ -832,7 +869,7 @@ VIEWS.local = (p) => {
   const ipa = p.ipa, app = { name: ipa.name, icon_url: ipa.icon_url, bundle_id: ipa.bundle_id };
   const info = p.info;
   return installBar(app, p, ipa.version) + installHead({ ...ipa, ...app }, p, { title: ipa.name, sub: installBundleId(p), version: ipa.version, lc: "installLocalToLc()" })
-    + `<div class="facts">${versionFact(ipa.version || "—")}${factBox(t("Size"), Math.round(ipa.size / 1e6) + " MB")}
+    + `<div class="facts">${versionFact(currentInstallVersion(p) || ipa.version || "—")}${factBox(t("Size"), Math.round(ipa.size / 1e6) + " MB")}
       ${factBox(t("Extensions"), info?.extensions ? String(info.extensions) : t("None"))}</div>`
     + advanced(ipa, p);
 };
@@ -847,6 +884,10 @@ function installLocal() {
     }
     haptic();
     taskIpa = { name: ipa.name, icon_url: ipa.icon_url, action: "install_local" };
+    signLog = { since: 0, lines: [], asked: 0 };
+    signAsked = "";
+    push({ kind: "signing", name: ipa.name, app_name: p.opts.app_name || "", bundle_id: ipa.bundle_id || "",
+           icon_url: ipa.icon_url || "", icon: "" });
     const r = await act("install_local", { path: ipa.path, name: ipa.name, url: ipa.url || "", signer, ...signed });
     if (!r.ok) toast(r.message, true);
   });

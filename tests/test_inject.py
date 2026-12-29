@@ -314,5 +314,118 @@ class PluginRemoval(unittest.TestCase):
         self.assertIn("addedCount", src)
 
 
+class CustomVersion(unittest.TestCase):
+    """1.6.32: 编辑版本号 — only CFBundleShortVersionString is written at signing;
+    the build number and the source pair in the record stay as they are, so refresh
+    identity and update checks are untouched. No custom version: as before."""
+
+    def test_options_round_trip_and_default(self):
+        self.assertEqual(install.Options().custom_version, "")
+        self.assertNotIn("custom_version", install.Options().json())
+        opts = install.Options(custom_version="2.0.1")
+        self.assertEqual(opts.json()["custom_version"], "2.0.1")
+        self.assertEqual(install.Options.of(opts.json()).custom_version, "2.0.1")
+        self.assertEqual(install.Options.of({}).custom_version, "")
+
+    def test_options_clean_the_version(self):
+        self.assertEqual(install.Options(custom_version=" 1.5.1 beta! ").custom_version, "1.5.1beta")
+        self.assertEqual(install.Options(custom_version="v" * 50).custom_version, "v" * 40)
+        self.assertEqual(install.Options(custom_version=3).custom_version, "")
+
+    def test_read_ipa_writes_only_the_short_version(self):
+        d = scratch("customversion")
+        src = os.path.join(d, "in.ipa")
+        make_ipa(src, [("Payload/A.app/Info.plist",
+                        plistlib.dumps({"CFBundleIdentifier": "com.a", "CFBundleExecutable": "A",
+                                        "CFBundleShortVersionString": "1.5.1",
+                                        "CFBundleVersion": "42"}), 0o644),
+                       ("Payload/A.app/A", macho(0x8000), 0o755)])
+        ipa, main = install.read_ipa(src, install.Options(custom_version="9.9"), "TEAMID1234",
+                                     lambda *a: None, lambda *a: None)
+        info = plistlib.loads(ipa.files[main.dir + "/Info.plist"].data)
+        self.assertEqual(info["CFBundleShortVersionString"], "9.9")
+        self.assertEqual(info["CFBundleVersion"], "42")
+        self.assertEqual(main.version, "9.9")
+        self.assertEqual(main.info["CFBundleVersion"], "42")
+
+    def test_read_ipa_without_custom_version_changes_nothing(self):
+        d = scratch("noversionchange")
+        src = os.path.join(d, "in.ipa")
+        make_ipa(src, [("Payload/A.app/Info.plist",
+                        plistlib.dumps({"CFBundleIdentifier": "com.a", "CFBundleExecutable": "A",
+                                        "CFBundleShortVersionString": "1.5.1",
+                                        "CFBundleVersion": "42"}), 0o644),
+                       ("Payload/A.app/A", macho(0x8000), 0o755)])
+        ipa, main = install.read_ipa(src, install.Options(), "TEAMID1234",
+                                     lambda *a: None, lambda *a: None)
+        info = plistlib.loads(ipa.files[main.dir + "/Info.plist"].data)
+        self.assertEqual(info["CFBundleShortVersionString"], "1.5.1")
+        self.assertEqual(info["CFBundleVersion"], "42")
+        self.assertEqual(main.version, "1.5.1")
+
+    def test_page_edit_version(self):
+        folder = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "baristore", "page")
+        src = open(os.path.join(folder, "store.js"), encoding="utf-8").read()
+        self.assertIn("function editVersion(p)", src)
+        self.assertIn("currentInstallVersion(p)", src)
+        self.assertIn('custom_version: ""', src)                      # freshOpts
+        self.assertIn("o.custom_version = copy.options.custom_version", src)   # copyDefaults inherits
+        self.assertIn('custom_version: o.custom_version || ""', src)  # installOpts sends it
+        self.assertIn('t("Custom version")', src)                     # advanced summary
+        self.assertIn('id: "version"', src)                           # the pencil menu entry
+        self.assertIn("editVersion(p)", src)
+        start = src.index("function editVersion(p)")
+        fn = src[start:src.index("function editBundleId(p)", start)]
+        self.assertIn("Enter a valid version, such as 1.5.1.", fn)    # refused input stays in the sheet
+        self.assertIn('label: t("Reset")', fn)                        # Reset restores the app's own
+        self.assertIn('p.opts.custom_version = ""', fn)
+        self.assertIn("p.changed.custom_version = true", fn)
+        mine = open(os.path.join(folder, "mine.js"), encoding="utf-8").read()
+        self.assertIn("custom_version: i.options?.custom_version", mine)   # re-sign target carries it
+
+
+class SigningPage(unittest.TestCase):
+    """1.6.32: "Sign and install" opens the LCSign-style signing page; its finished square
+    stands down there, the "install it now?" sheet asks once, Close returns to the install
+    page (goBack) with its choices, and the foot's Share/Install use the kept package."""
+
+    def _page(self, name):
+        folder = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "baristore", "page")
+        return open(os.path.join(folder, name), encoding="utf-8").read()
+
+    def test_main_button_is_sign_and_install(self):
+        src = self._page("store.js")
+        self.assertIn('t("Sign and install")', src)
+        self.assertNotIn('t("Install on device")', src)
+        self.assertIn("installLabel(app, version, p.opts)", src)      # head and bar share it
+        self.assertIn('t("Install to LiveContainer")', src)           # unchanged
+
+    def test_install_opens_the_signing_page(self):
+        src = self._page("store.js")
+        self.assertIn('kind: "signing"', src)
+        self.assertIn("signLog = { since: 0, lines: [], asked: 0 }", src)
+        self.assertIn('push({ kind: "signing"', src)
+
+    def test_signing_page_view_and_foot(self):
+        src = self._page("dialogs.js")
+        self.assertIn("VIEWS.signing", src)
+        self.assertIn("function signBottom(task)", src)
+        self.assertIn("exportSignedIPA(", src)                       # Share exports the kept package
+        self.assertIn("installSignedAgainHere(", src)                # Install installs it, in place
+        self.assertIn("function maybeAskInstall(p, task)", src)      # the once-only sheet
+        self.assertIn('t("Signing finished")', src)
+        self.assertIn('t("Install now")', src)
+        self.assertIn('label: t("Later")', src)
+        self.assertIn('onclick="goBack()"', src)                     # Close returns to the install page
+        self.assertIn("/api/tasklog?since=", src)                    # this task's log
+        self.assertIn('cur().kind === "signing"', src)               # the square stands down here
+
+    def test_tasklog_route_filters_by_since(self):
+        folder = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "baristore")
+        src = open(os.path.join(folder, "web.py"), encoding="utf-8").read()
+        self.assertIn('route == "/api/tasklog"', src)
+        self.assertIn("from .log import recent", src)
+
+
 if __name__ == "__main__":
     unittest.main()

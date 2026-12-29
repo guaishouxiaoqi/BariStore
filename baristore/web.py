@@ -202,6 +202,21 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, '%s, "rev": "%s"}' % (text[:-1], rev), "application/json")
         if route == "/api/catalog":
             return self._json(app.catalog())
+        if route == "/api/tasklog":
+            # 1.6.32: the signing page's log (LCSign-style): the recent log lines from the
+            # current task's start (`since`, ms) on. Read-only; the full log stays in
+            # Options › Help › Log. `since` absent or 0 gives the last lines only.
+            from .log import recent as _recent
+            q = urllib.parse.parse_qs(query, keep_blank_values=True)
+            try:
+                since = int((q.get("since") or ["0"])[0])
+            except ValueError:
+                since = 0
+            lines = _recent()
+            if since > 0:
+                stamp = time.strftime("%H:%M:%S", time.gmtime(since / 1000))
+                lines = [ln for ln in lines if ln[:8] >= stamp]
+            return self._json({"lines": lines[-200:]})
         self._send(404)
 
     def do_POST(self):

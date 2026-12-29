@@ -425,6 +425,17 @@ class Ipa:
         data = plistlib.dumps(info, fmt=plistlib.FMT_BINARY if binary else plistlib.FMT_XML)
         self.put(path, data, old.mode if old else 0o644)
 
+    def set_version(self, app, version):
+        """Set the app's CFBundleShortVersionString (1.6.32) and nothing else: the build
+        number CFBundleVersion stays as the source IPA has it, because refresh identity
+        and update checks compare the version/build pair of the source (app._prepare and
+        app.resign), and the record keeps the source pair for that. app.version follows,
+        so the signed file's name and the record's shown version are the user's."""
+        info = dict(app.info)
+        info["CFBundleShortVersionString"] = version
+        self.write_info(app.dir, info)
+        app.info, app.version = info, version
+
     def rename_app(self, app, name):
         """Set the app's visible name without changing its executable or identifier."""
         info = dict(app.info)

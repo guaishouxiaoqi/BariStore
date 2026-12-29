@@ -2130,6 +2130,10 @@ class App:
         entry.jit_requests, entry.jit_read = prepared.requests, True
         if opts.app_name:
             entry.name = opts.app_name
+        if opts.custom_version:
+            # 1.6.32: the device carries the custom version, so what shows is it, while
+            # ipa_version keeps the source pair refresh identity is checked against.
+            entry.version = prepared.version or opts.custom_version
         entry.team, entry.expires, entry.custom_icon, entry.options = job.team.id, prepared.expires, opts.icon, opts
         return Ready(entry, prepared, opts, new, moved)
 
@@ -2647,10 +2651,11 @@ class App:
             raise TaskError("LiveContainer apps are managed separately.")
         if isinstance(changes, install.Options):
             return changes
-        allowed = {"app_name", "bundle_id", "use_cert_id", "workspace_note", "extended_virtual_addressing"}
+        allowed = {"app_name", "bundle_id", "use_cert_id", "workspace_note", "extended_virtual_addressing",
+                   "custom_version"}
         if not isinstance(changes, dict) or set(changes) - allowed:
             raise TaskError("Invalid signing options.")
-        if any(not isinstance(changes.get(k, ""), str) for k in ("app_name", "bundle_id", "workspace_note")):
+        if any(not isinstance(changes.get(k, ""), str) for k in ("app_name", "bundle_id", "workspace_note", "custom_version")):
             raise TaskError("Invalid signing options.")
         if "use_cert_id" in changes and type(changes["use_cert_id"]) is not bool:
             raise TaskError("Invalid signing options.")
@@ -2661,6 +2666,7 @@ class App:
         use_cert_id = changes.get("use_cert_id", current.use_cert_id)
         workspace_note = changes.get("workspace_note", current.workspace_note or entry.workspace_note)
         extended_virtual_addressing = changes.get("extended_virtual_addressing", current.extended_virtual_addressing)
+        custom_version = changes.get("custom_version", current.custom_version)
         if "bundle_id" in changes and not bundle_id and not use_cert_id:
             bundle_id = entry.original_id or ""
         if use_cert_id and bundle_id:
@@ -2669,7 +2675,7 @@ class App:
                                current.main_profile, current.keep_id, current.rename, current.effects,
                                use_cert_id=use_cert_id, app_name=app_name, workspace_note=workspace_note,
                                bundle_id=bundle_id, extended_virtual_addressing=extended_virtual_addressing,
-                               plugins=current.plugins)
+                               plugins=current.plugins, custom_version=custom_version)
 
     def update_app(self, bundle_id, expected=None, signing_options=None):
         """Installs the newer version over the app, keeping its App IDs,

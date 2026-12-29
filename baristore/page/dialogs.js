@@ -376,6 +376,10 @@ function overlayParts() {
   const q = S?.question, task = S?.task;
   if (q) return { key: "q" + q.id, cls: "ov", html: questionHtml(q) };
   if (task && !task.done && (task.action === "pair" || S.pairing_waiting)) return { key: "pair", cls: "ov", html: pairingHtml(task) };
+  // The signing page (1.6.32) is itself the task's face: its square stands down while it is
+  // open, so the finished square's buttons and the page's own sheet never both appear.
+  // Questions above still show. Tasks started elsewhere (My Apps re-sign/refresh) keep the square.
+  if (task && cur().kind === "signing") return alertBox ? { key: "a:" + alertBox.title, cls: "ov", html: alertHtml(alertBox) } : null;
   if (task) return { key: "t" + (task.done ? "done" : ""), cls: "ov", html: hudHtml(task) };
   if (adding) return { key: "add:" + adding.kind, cls: "ov", html: addingHtml(adding) };
   if (alertBox) return { key: "a:" + alertBox.title, cls: "ov", html: alertHtml(alertBox) };
@@ -452,6 +456,118 @@ async function cancelTask() {
 async function exportSignedIPA(id) {
   const r = await act("export_signed_ipa", { bundle_id: id }, false);
   toast(r.message, !r.ok);
+}
+// ---------------------------------------------------------------- the signing page (1.6.32)
+/** The LCSign-style full page behind "Sign and install": Close at the top left, the state in
+ *  the middle (Signing / Finished / Failed), this task's log scrolling in the middle, and at
+ *  the bottom the kept signed IPA's file name with Share (export it) and Install (install
+ *  that same package again). It is an ordinary page over the install page, so Close (goBack)
+ *  returns to the install page with every choice still on it. While the task runs, Close is
+ *  disabled and Cancel is here instead, so nothing is interrupted by accident. The page asks
+ *  for its log itself (`/api/tasklog?since=…`); the task's own square (hudHtml) is stood
+ *  down while this page is open, so the finished square and this page's "install it now?"
+ *  sheet never show twice. */
+let signLog = { since: 0, lines: [], asked: 0 };
+function signingName(p) {
+  return p.app_name || p.name || "";
+}
+function signingApp(p) {
+  return { name: signingName(p), icon_url: p.icon_url || "", icon: p.icon || "" };
+}
+function signState(task) {
+  if (!task) return "signing";
+  if (task.done) return task.error ? "failed" : "finished";
+  return "signing";
+}
+function signTitle(task) {
+  const s = signState(task);
+  return s === "finished" ? t("Finished") : s === "failed" ? t("Failed") : t("Signing");
+}
+function signBottom(task) {
+  const kept = task && !task.error && task.signed_ipa;
+  const bid = kept ? esc(task.signed_ipa.bundle_id) : "";
+  const appName = kept ? esc(task.signed_ipa.app_name) : "";
+  return `<div class="signfoot"><span class="signfile ell" dir="ltr">${kept ? esc(task.signed_ipa.name) : "—"}</span>
+    <button class="btn sec" ${kept ? "" : "disabled"} onclick="exportSignedIPA('${bid}')">${ic("share")}<span>${t("Share")}</span></button>
+    <button class="btn" ${kept ? "" : "disabled"} onclick="installSignedAgainHere('${bid}', '${appName}')">${ic("dl")}<span>${t("Install")}</span></button></div>`;
+}
+/** Install the kept package again from the signing page: no dismiss first (that is the old
+ *  square's way), the install runs as a new task and this page follows it in place. */
+function installSignedAgainHere(id, name) {
+  if (!id) return;
+  signAsked = "";
+  actShown("install_signed_again", { bundle_id: id, name });
+}
+/** The task's log, grouped as BariStore wrote it: a time, what made the line, then the line. */
+function signLogHtml(p) {
+  const lines = signLog.lines || [];
+  if (!lines.length) return `<div class="signlogline muted">${t("Working…")}</div>`;
+  return lines.map((ln) => {
+    const at = ln.slice(0, 8), rest = ln.slice(9);
+    const cut = rest.indexOf(": ");
+    const who = cut > 0 ? rest.slice(0, cut) : "", what = cut > 0 ? rest.slice(cut + 2) : rest;
+    return `<div class="signlogline"><span class="signlogtime" dir="ltr">${esc(at)}</span>${who ? `<span class="signlogwho">${esc(who)}</span>` : ""}<span class="signlogwhat" dir="auto">${esc(what)}</span></div>`;
+  }).join("");
+}
+async function refreshSignLog(p) {
+  if (!p || p.kind !== "signing" || cur() !== p) return;
+  const task = S?.task;
+  const since = task?.started_ms || p.started_ms || 0;
+  if (signLog.since !== since) signLog = { since, lines: [], asked: 0 };
+  try {
+    const r = await api("/api/tasklog?since=" + since, 5000);
+    if (cur() !== p || !Array.isArray(r?.lines)) return;
+    signLog.lines = r.lines;
+    const box = $("#signlog");
+    if (box) {
+      const stick = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+      box.innerHTML = signLogHtml(p);
+      if (stick) box.scrollTop = box.scrollHeight;
+    }
+  } catch (e) { /* the page poll will bring the state; the log follows on the next round */ }
+}
+VIEWS.signing = (p) => {
+  const task = S?.task, state = signState(task), done = !!task?.done;
+  const kept = task && !task.error && task.signed_ipa;
+  const app = signingApp(p);
+  const pct = task?.progress;
+  const bar = done ? 100 : (pct != null ? pct : 0);
+  const status = !task ? `<div class="signstatus">${t("Working…")}</div>`
+    : state === "finished" ? `<div class="signstatus"><span class="signok">${ic("check")}</span><span>${t("Finished")}</span><span class="grow ell" dir="auto">${esc(task.title || signingName(p))}</span>${task.started_ms ? `<span class="signtime" dir="ltr">${elapsedTime(task.started_ms)}</span>` : ""}</div>`
+    : state === "failed" ? `<div class="signstatus bad"><span class="signbad">${ic("x")}</span><span>${t("Failed")}</span><span class="grow" dir="auto">${esc(tr(task.error || task.step || ""))}</span></div>`
+    : `<div class="signstatus">${taskRing(task, 28, "")}<span class="grow ell" dir="auto">${esc(tr(task.step || "Working…"))}</span>${pct != null ? `<span class="signtime" dir="ltr">${Math.round(pct)}%</span>` : ""}</div>`;
+  const close = done ? `<button class="signclose" onclick="goBack()">${t("Close")}</button>`
+    : `<button class="signclose" disabled>${t("Close")}</button>`;
+  const cancel = done ? "" : `<div class="signcancel"><button class="btn sec" onclick="cancelTask()"${task?.cancelling ? " disabled" : ""}>${task?.cancelling ? t("Cancelling…") : t("Cancel")}</button></div>`;
+  maybeAskInstall(p, task);
+  setTimeout(() => refreshSignLog(p), 0);
+  return `<div class="signpage">
+    <div class="signhead">${close}<div class="signtitle ell">${esc(signTitle(task))}</div><span class="signheadsp"></span></div>
+    <div class="signapp">${iconHtml(app, "i64")}<div class="grow"><div class="b ell" dir="auto">${esc(signingName(p))}</div>
+      <div class="muted small ell" dir="auto">${esc(p.bundle_id || "")}</div></div></div>
+    ${status}
+    <div class="signbar"><i style="width:${bar}%"></i></div>
+    <div class="signlog" id="signlog" role="log" aria-live="polite">${signLogHtml(p)}</div>
+    ${cancel}
+    ${signBottom(task)}
+  </div>`;
+};
+/** Once, when signing finishes on this page: the "install it now?" sheet (LCSign's). Later
+ *  only closes the sheet and stays on the finished page; Install now runs the kept package
+ *  through the same page. */
+let signAsked = "";
+function maybeAskInstall(p, task) {
+  if (!task?.done || task.error || !task.signed_ipa) return;
+  const key = task.signed_ipa.bundle_id + "|" + task.signed_ipa.name + "|" + (task.started_ms || "");
+  if (signAsked === key || alertBox) return;
+  signAsked = key;
+  const id = task.signed_ipa.bundle_id, name = task.signed_ipa.app_name;
+  setTimeout(() => {
+    if (cur() !== p || alertBox) return;
+    ask({ title: t("Signing finished"), message: t("Install it now? You can still use Share or Install below after closing this."),
+      ok: t("Install now"), run: () => installSignedAgainHere(id, name),
+      other: { label: t("Later"), run: () => {} } });
+  }, 350);
 }
 /** Install the signed IPA kept for an app again, as it was signed (1.6.30). */
 function installSignedAgain(id, name) {
