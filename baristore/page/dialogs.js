@@ -523,11 +523,113 @@ function installSignedAgainHere(id, name) {
  *  level "I" in its own column, the category in its own column and the
  *  message aligned under the other messages, wrapping onto the message
  *  column. The category is only a display mapping of the line's own prefix
- *  (the message text is untouched): the injector's plugin line is Injector,
- *  signing and packing lines are Signer, reading the app is IPA, and
- *  everything else keeps its own name with a capital first letter. A rule
- *  marks each change of category. The head block lists only facts this page
- *  really has (start time, app, identifier, version, certificate). */
+ *  (the injector's plugin line is Injector, signing and packing lines are
+ *  Signer, reading the app is IPA, everything else keeps its own name with a
+ *  capital first letter). A rule marks each change of category. The head
+ *  block lists only facts this page really has (start time, app, identifier,
+ *  version, certificate).
+ *  1.6.39 (真机反馈 "和LCSign中一样用简体中文显示"): display layer only, and
+ *  only when the interface language is zh — the log file and the Options log
+ *  keep the original text, and other languages keep showing it. Categories
+ *  get short Chinese names; the common fixed lines of the sign/install/inject/
+ *  share flow are matched against their real source templates (动态值原样
+ *  填入中文句式), anything unmatched stays exactly as logged. */
+const SIGN_ZH_CATS = { System: "系统", Task: "任务", Injector: "注入", IPA: "应用包", Signer: "签名",
+  Device: "设备", Install: "安装", Network: "网络", Page: "页面", Bridge: "桥接", Apple: "苹果", Shortcut: "快捷指令" };
+const SIGN_ZH_STAGES = { CreatingStagingDirectory: "创建暂存目录", ExtractingPackage: "解压安装包",
+  InspectingPackage: "检查安装包", PreflightingApplication: "预检应用", VerifyingApplication: "验证应用",
+  CreatingContainer: "创建容器", InstallingApplication: "安装应用", RegisteringApplication: "登记应用",
+  PostflightingApplication: "安装后处理", Complete: "完成" };
+/** One logged line in Chinese (zh interface only): the fixed templates of the
+ *  signing/installing flow with their dynamic values kept. Unmatched lines
+ *  are returned untouched — never a guess translation. */
+function signLogZh(who, what) {
+  if (LANG_CODE !== "zh" || !what) return what;
+  let m;
+  // 1.6.39 (参照LCSign完成页句式): 短句动词开头、耗时括号收尾，如“开始签名”“签名完成 (0.8s)”“全部完成。(0.7s)”。
+  if ((m = what.match(/^start (?:Signing|Installing) (.+)$/))) return `开始${/Signing/.test(what) ? "签名" : "安装"} ${m[1]}`;
+  if ((m = what.match(/^done (?:Signing|Installing) (.+): (.+) is signed\.$/))) return `全部完成。${m[2]} 已签名。`;
+  if ((m = what.match(/^done (?:Signing|Installing) (.+): (.+) is installed\.$/))) return `全部完成。${m[2]} 已安装。`;
+  if ((m = what.match(/^done (.+): (.+) is signed\.$/))) return `全部完成。${m[2]} 已签名。`;
+  if ((m = what.match(/^done (.+): (.+) is installed\.$/))) return `全部完成。${m[2]} 已安装。`;
+  if ((m = what.match(/^done (.+): (.+)$/))) return `全部完成。${m[2]}`;
+  if ((m = what.match(/^failed (.+) at "([^"]*)": ([\s\S]+)$/))) return `失败 ${m[1]}（阶段：${m[2]}）：${m[3]}`;
+  if ((m = what.match(/^(.+) goes over (.+) \(([^)]*)\)$/))) return `${m[1]} 将覆盖已安装的 ${m[2]}（${m[3]}），如同更新`;
+  if (/^Connecting$/.test(what)) return "正在连接设备";
+  if (/^Checking Wi-Fi and the loopback VPN$/.test(what)) return "正在检查 Wi-Fi 与本地回环 VPN";
+  if (/^Checking the connection$/.test(what)) return "正在检查连接";
+  if (/^Checking installation$/.test(what)) return "正在确认安装结果";
+  if (/^Waiting for Settings$/.test(what)) return "正在等待打开“设置”";
+  if (/^Reading the app$/.test(what)) return "正在读取应用";
+  if ((m = what.match(/^read in ([\d.]+) s(?:; (\d+) files outside Payload\/ left out)?$/)))
+    return `读取完成 (${m[1]}s)` + (m[2] ? `；Payload/ 之外有 ${m[2]} 个文件未包含` : "");
+  if ((m = what.match(/^removed (\d+) extension files?$/))) return `已移除 ${m[1]} 个扩展文件`;
+  if ((m = what.match(/^version set to (.+)$/))) return `版本号已改为 ${m[1]}`;
+  if (/^Signing$/.test(what)) return "开始签名";
+  if ((m = what.match(/^Signing (\d+) of (\d+)$/))) return `开始签名 ${m[1]} / ${m[2]}`;
+  if (/^Packing the app$/.test(what)) return "开始打包...";
+  if ((m = what.match(/^signed with the enterprise certificate and packed in ([\d.]+) s$/)))
+    return `签名完成，使用企业证书 (${m[1]}s)`;
+  if ((m = what.match(/^signed and packed in ([\d.]+) s$/))) return `打包完成 (${m[1]}s)`;
+  if ((m = what.match(/^signed in ([\d.]+) s$/))) return `签名完成 (${m[1]}s)`;
+  if ((m = what.match(/^(\d+) extensions? signed with the profile of (.+)$/)))
+    return `${m[1]} 个扩展已用 ${m[2]} 的描述文件签名`;
+  if ((m = what.match(/^injected (\d+) plugin dylibs?: (.+)$/))) return `注入 插件处理完成 (${m[1]} 个插件：${m[2]})`;
+  if ((m = what.match(/^downloaded in ([\d.]+) s$/))) return `下载完成 (${m[1]}s)`;
+  if (/^Downloading the IPA$/.test(what)) return "正在下载安装包";
+  if ((m = what.match(/^sent (\d+) MB in ([\d.]+) s \(([\d.]+) MB\/s\)$/)))
+    return `已发送 ${m[1]} MB (${m[2]}s) (${m[3]} MB/s)`;
+  if ((m = what.match(/^sent and installed (\d+) MB in ([\d.]+) s$/)))
+    return `已发送并安装 ${m[1]} MB (${m[2]}s)`;
+  if (/^sent the install request to iOS; waiting for a reply$/.test(what)) return "安装请求已发送，正在等待回复";
+  if ((m = what.match(/^iOS (\w+) after ([\d.]+) s$/)))
+    return `${SIGN_ZH_STAGES[m[1]] || m[1]}（${m[1]}）完成 (${m[2]}s)`;
+  if ((m = what.match(/^lost installation_proxy reply after ([\d.]+) s: ([\s\S]+)$/)))
+    return `与 iOS 的安装回复连接中断 (${m[1]}s)：${m[2]}`;
+  if (/^Preparing installation$/.test(what)) return "正在准备安装";
+  if (/^Finishing installation$/.test(what)) return "正在完成安装";
+  if (/^Unpacking the app$/.test(what)) return "正在解压应用";
+  if (/^Verifying the app$/.test(what)) return "正在验证应用";
+  if (/^Registering the app$/.test(what)) return "正在登记应用";
+  if (/^Waiting for iOS to install the app$/.test(what)) return "正在等待 iOS 安装应用";
+  if ((m = what.match(/^(Preparing|Sending|Installing|Finishing|Extracting|Verifying|Registering)( \d+%)?$/)))
+    return { Preparing: "正在准备", Sending: "正在发送", Installing: "正在安装", Finishing: "正在完成",
+      Extracting: "正在解压", Verifying: "正在验证", Registering: "正在登记" }[m[1]] + (m[2] || "");
+  if (/^cancel$/.test(what)) return "已取消";
+  if (/^cancelling$/.test(what)) return "正在取消…";
+  if (/^share: presenting from BariStore's own view controller$/.test(what)) return "分享：正在从 BariStore 页面弹出分享页";
+  if (/^share: presenting from the window's topmost controller$/.test(what)) return "分享：正在弹出分享页";
+  if (/^share: presenting the sheet$/.test(what)) return "分享：正在打开分享页";
+  if ((m = what.match(/^share: (.+)$/))) return `分享文件：${m[1]}`;
+  if ((m = what.match(/^share (?:refused|sheet failed): ([\s\S]+)$/))) return `分享未弹出：${m[1]}`;
+  if ((m = what.match(/^removed (.+)$/)) && who === "plugin") return `已移除插件 ${m[1]}`;
+  if ((m = what.match(/^the signed IPA was not kept for export: ([\s\S]+)$/))) return `签名包未能保留以便导出：${m[1]}`;
+  if ((m = what.match(/^the signed IPA could not be kept for export: ([\s\S]+)$/))) return `签名包未能保留以便导出：${m[1]}`;
+  if ((m = what.match(/^the icon cannot be used: ([\s\S]+)$/))) return `图标无法使用：${m[1]}`;
+  if ((m = what.match(/^(.+) signed with its profile for (.+)$/))) return `${m[1]} 已用其描述文件为 ${m[2]} 签名`;
+  if ((m = what.match(/^(.+) is signed\.$/))) return `${m[1]} 已签名。`;
+  if ((m = what.match(/^(.+) is installed\.$/))) return `${m[1]} 已安装。`;
+  if ((m = what.match(/^refused: ([\s\S]+)$/))) return `已拒绝：${m[1]}`;
+  if ((m = what.match(/^crashed(?: at its end)?:\s*([\s\S]+)$/))) return `任务出错：${m[1]}`;
+  return what;
+}
+/** The finished status title in Chinese ("MG Live signed" → "MG Live 已签名"): the backend
+ *  builds it from ENDS with English templates, so a zh interface runs it through the same
+ *  display layer; anything else stays as-is. */
+function signDoneTitleZh(title) {
+  if (LANG_CODE !== "zh" || !title) return title;
+  let m;
+  if ((m = title.match(/^(.+) signed again$/))) return `${m[1]} 已再次签名`;
+  if ((m = title.match(/^(.+) signed$/))) return `${m[1]} 已签名`;
+  if ((m = title.match(/^(.+) installed$/))) return `${m[1]} 已安装`;
+  if ((m = title.match(/^(.+) refreshed$/))) return `${m[1]} 已刷新`;
+  if ((m = title.match(/^(.+) deleted$/))) return `${m[1]} 已删除`;
+  if ((m = title.match(/^(.+) updated$/))) return `${m[1]} 已更新`;
+  return title;
+}
+function signCategoryZh(cat) {
+  return LANG_CODE === "zh" ? (SIGN_ZH_CATS[cat] || cat) : cat;
+}
 function signCategory(who, what) {
   const w = who || "";
   if (w === "install" && /plugin|injected/i.test(what)) return "Injector";
@@ -568,7 +670,9 @@ function signLogHtml(p) {
     const cat = signCategory(who, what);
     if (prev && cat !== prev) out += `<div class="signlogsep"></div>`;
     prev = cat;
-    out += `<div class="signlogline"><span class="signlogtime" dir="ltr">${esc(at)}</span><span class="signloglvl">I</span><span class="signlogwho">${esc(cat)}</span><span class="signlogwhat" dir="auto">${esc(what)}</span></div>`;
+    // 1.6.39: zh 显示层 — 分类用中文短名、消息按真实模板译为中文（动态值保留），
+    // 未匹配的行与非 zh 界面保持原文。分隔判断仍按英文分类，组界不变。
+    out += `<div class="signlogline"><span class="signlogtime" dir="ltr">${esc(at)}</span><span class="signloglvl">I</span><span class="signlogwho">${esc(signCategoryZh(cat))}</span><span class="signlogwhat" dir="auto">${esc(signLogZh(who, what))}</span></div>`;
   }
   return out;
 }
@@ -595,11 +699,15 @@ VIEWS.signing = (p) => {
   const app = signingApp(p);
   const pct = task?.progress;
   const bar = done ? 100 : (pct != null ? pct : 0);
+  // 1.6.39 (真机反馈 "签名完成 MG Live signed"): the finished title comes from the backend
+  // in English ("MG Live signed"); in a zh interface show it in the same Chinese shape
+  // as the log lines ("MG Live 已签名"), keeping the app name itself untouched.
+  const doneTitle = LANG_CODE === "zh" && task?.title ? signDoneTitleZh(task.title) : (task?.title || signingName(p));
   const status = !task ? `<div class="signstatus">${t("Working…")}</div>`
-    : state === "installed" ? `<div class="signstatus"><span class="signok">${ic("check")}</span><span>${t("Finished")}</span><span class="grow ell" dir="auto">${esc(task.title || signingName(p))}</span>${task.started_ms ? `<span class="signtime" dir="ltr">${elapsedTime(task.started_ms)}</span>` : ""}</div>`
-    : state === "signed" ? `<div class="signstatus"><span class="signok">${ic("check")}</span><span>${t("Signing finished")}</span><span class="grow ell" dir="auto">${esc(task.title || signingName(p))}</span>${task.started_ms ? `<span class="signtime" dir="ltr">${elapsedTime(task.started_ms)}</span>` : ""}</div>`
+    : state === "installed" ? `<div class="signstatus"><span class="signok">${ic("check")}</span><span>${t("Finished")}</span><span class="grow ell" dir="auto">${esc(doneTitle)}</span>${task.started_ms ? `<span class="signtime" dir="ltr">${elapsedTime(task.started_ms)}</span>` : ""}</div>`
+    : state === "signed" ? `<div class="signstatus"><span class="signok">${ic("check")}</span><span>${t("Signing finished")}</span><span class="grow ell" dir="auto">${esc(doneTitle)}</span>${task.started_ms ? `<span class="signtime" dir="ltr">${elapsedTime(task.started_ms)}</span>` : ""}</div>`
     : state === "failed" ? `<div class="signstatus bad"><span class="signbad">${ic("x")}</span><span>${t("Failed")}</span><span class="grow" dir="auto">${esc(tr(task.error || task.step || ""))}</span></div>`
-    : `<div class="signstatus">${taskRing(task, 28, "")}<span class="grow ell" dir="auto">${esc(tr(task.step || "Working…"))}</span>${pct != null ? `<span class="signtime" dir="ltr">${Math.round(pct)}%</span>` : ""}</div>`;
+    : `<div class="signstatus">${taskRing(task, 28, "")}<span class="grow ell" dir="auto">${esc(LANG_CODE === "zh" ? (signLogZh("", task.step || "") || t("Working…")) : tr(task.step || "Working…"))}</span>${pct != null ? `<span class="signtime" dir="ltr">${Math.round(pct)}%</span>` : ""}</div>`;
   const close = done ? `<button class="signclose" onclick="leaveSigning()">${t("Close")}</button>`
     : `<button class="signclose" disabled>${t("Close")}</button>`;
   // 1.6.38: LCSign's right-hand log button, with a real job here too — the full

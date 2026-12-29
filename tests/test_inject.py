@@ -587,13 +587,68 @@ class SigningPage(unittest.TestCase):
         self.assertIn('t("Bundle ID")', src)
         css = self._page("screens.css")
         self.assertIn(".signlogline { display: grid;", css)
-        self.assertIn("grid-template-columns: auto 12px 78px 1fr;", css)
+        # 1.6.39 (真机反馈: 分类列首字被裁 "Signer"→"igner"): the time column was `auto`,
+        # so a row whose time cell rendered wider than the track shifted the following
+        # columns and clipped the category's first letter. Fixed tracks now: the 12-char
+        # time, one level character, and a category column wide enough for the longest
+        # unmapped English name.
+        self.assertIn("grid-template-columns: 12ch 1ch 9ch 1fr;", css)
+        self.assertNotIn("grid-template-columns: auto 12px 78px 1fr;", css)
+        self.assertIn(".signlogtime { color: var(--muted); white-space: nowrap; }", css)
+        self.assertIn(".signlogwho { color: var(--acc); font-weight: 700; white-space: nowrap;", css)
         self.assertIn("ui-monospace", css)
         logpy = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "baristore", "log.py"), encoding="utf-8").read()
         self.assertIn("time.localtime(now)", logpy)
         self.assertNotIn("gmtime", logpy)
         webpy = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "baristore", "web.py"), encoding="utf-8").read()
         self.assertIn('time.strftime("%H:%M:%S", time.localtime(since / 1000))', webpy)
+
+    def test_the_signing_log_shows_chinese_in_a_zh_interface(self):
+        # 1.6.39 (真机反馈 "和LCSign中一样用简体中文显示"): display layer only, zh only —
+        # the fixed templates of the sign/install/inject/share flow against their real
+        # source lines (动态值保留), categories as short Chinese names, unmatched lines
+        # and other languages untouched, and the finished status title localized too.
+        src = self._page("dialogs.js")
+        self.assertIn("function signLogZh(who, what)", src)
+        self.assertIn('LANG_CODE !== "zh"', src)                     # non-zh keeps the original text
+        self.assertIn("SIGN_ZH_CATS", src)
+        for zh in ("系统", "任务", "注入", "应用包", "签名", "设备", "安装", "网络", "页面", "桥接"):
+            self.assertIn(zh, src)
+        # the lines from the owner's 1.6.38 screenshot, against their source templates
+        self.assertIn("/^start (?:Signing|Installing) (.+)$/", src)             # 开始签名 MG Live
+        self.assertIn("正在连接设备", src)                                        # Connecting
+        self.assertIn("goes over", src)                                          # MG Live goes over MG Live (id)
+        self.assertIn("将覆盖已安装的", src)
+        self.assertIn("正在读取应用", src)                                        # Reading the app
+        self.assertIn("读取完成 (${m[1]}s)", src)                                  # read in 0.8 s → 读取完成 (0.8s)
+        self.assertIn("开始签名", src)                                            # Signing
+        self.assertIn("开始打包...", src)                                         # Packing the app
+        self.assertIn("签名完成，使用企业证书", src)                                # enterprise certificate line
+        self.assertIn("打包完成 (${m[1]}s)", src)                                  # Apple ID certificate line
+        self.assertIn("全部完成。", src)                                          # done Signing X: Y is signed.
+        self.assertIn("已签名。", src)
+        self.assertIn("已取消", src)                                              # cancel
+        self.assertIn("正在从 BariStore 页面弹出分享页", src)                      # share: presenting from own vc
+        self.assertIn("分享文件：", src)                                          # share: <path>
+        # main-flow lines beyond the screenshot: install stages keep the raw name too
+        self.assertIn("安装请求已发送，正在等待回复", src)
+        self.assertIn("SIGN_ZH_STAGES", src)
+        self.assertIn("解压安装包", src)                                          # ExtractingPackage
+        self.assertIn("注入 插件处理完成", src)                                    # injected plugin dylibs
+        self.assertIn("已发送 ${m[1]} MB", src)                                   # sent N MB in T s (S MB/s)
+        # unmatched lines fall back to the logged text, never an invented translation
+        self.assertIn("return what;", src)
+        # an empty running step must not render blank in a zh interface
+        self.assertIn('signLogZh("", task.step || "") || t("Working…")', src)
+        # the status row's finished title is localized the same way ("MG Live signed" → MG Live 已签名)
+        self.assertIn("const doneTitle =", src)
+        self.assertIn("function signDoneTitleZh(title)", src)
+        self.assertIn('signDoneTitleZh(task.title)', src)
+        self.assertIn("${m[1]} 已签名", src)
+        self.assertIn("${m[1]} 已安装", src)
+        # the log file and the Options log keep the originals (display layer only)
+        logpy = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "baristore", "log.py"), encoding="utf-8").read()
+        self.assertNotIn("开始签名", logpy)
 
 
 if __name__ == "__main__":
