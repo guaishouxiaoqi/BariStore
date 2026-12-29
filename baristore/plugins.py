@@ -53,6 +53,8 @@ def save(name, data):
 
 
 def remove(plugin_id):
+    """删掉一个插件文件，并从已装记录的 options 里去掉它的引用（1.6.31）：
+    记录里还留着引用时，安装页每次重开都会把它带回来。"""
     path = plugin_path(plugin_id)
     gone = False
     if path and os.path.isfile(path):
@@ -63,9 +65,30 @@ def remove(plugin_id):
             os.remove(_meta_path(plugin_id))
         except OSError:
             pass
+    _drop_from_records(plugin_id)
     if gone:
         log("plugin: removed %s" % plugin_id)
     return gone
+
+
+def _drop_from_records(plugin_id):
+    """从所有已装记录的签名选项里去掉这个插件 id（没有引用要清时不动文件）。"""
+    try:
+        from . import install
+        entries = install.installed()
+    except Exception:
+        return
+    changed = False
+    for e in entries:
+        ids = list(getattr(e.options, "plugins", []) or [])
+        if plugin_id in ids:
+            e.options.plugins = [x for x in ids if x != plugin_id]
+            changed = True
+    if changed:
+        try:
+            install.save_installed(entries)
+        except Exception as e:
+            log("plugin: could not drop %s from the installed records: %s" % (plugin_id, e))
 
 
 def listed():

@@ -279,5 +279,40 @@ class OneCustomName(unittest.TestCase):
         self.assertEqual((local["CFBundleName"], local["CFBundleDisplayName"]), ("新名字", "新名字"))
 
 
+class PluginRemoval(unittest.TestCase):
+    """1.6.31: remove only un-chooses for this install; deleting a plugin file
+    also drops its id from installed records, so it is not injected again."""
+
+    def test_remove_clears_installed_records(self):
+        saved = plugins.save("Flex.dylib", macho(0xC000))
+        entry = install.Installed(bundle_id="example.app",
+                                  options=install.Options(plugins=[saved["id"]]))
+        install.save_installed([entry])
+        self.assertTrue(plugins.remove(saved["id"]))
+        kept = install.installed()[0]
+        self.assertEqual(kept.options.plugins, [])
+        self.assertEqual(kept.signing_options().plugins, [])
+        self.assertFalse(os.path.exists(plugins.plugin_path(saved["id"])))
+
+    def test_removed_plugin_is_not_injected(self):
+        saved = plugins.save("Flex.dylib", macho(0xC000))
+        entry = install.Installed(bundle_id="example.app",
+                                  options=install.Options(plugins=[saved["id"]]))
+        install.save_installed([entry])
+        plugins.remove(saved["id"])
+        opts = install.installed()[0].signing_options()
+        self.assertEqual(opts.plugins, [])
+        self.assertEqual(plugins.dylibs_for(opts.plugins), [])
+
+    def test_page_remove_only_unchooses(self):
+        folder = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "baristore", "page")
+        src = open(os.path.join(folder, "store.js"), encoding="utf-8").read()
+        start = src.index("function removePlugin"); fn = src[start:src.index("/** Advanced", start + 10)]
+        self.assertNotIn("plugin_remove", fn)
+        self.assertIn("filter((x) => x !== id)", fn)
+        self.assertIn("pluginsBase", src)
+        self.assertIn("addedCount", src)
+
+
 if __name__ == "__main__":
     unittest.main()

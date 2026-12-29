@@ -185,7 +185,14 @@ function copyDefaults(app, p) {
   o.bundle_id = copy.options.bundle_id || "";
   o.icon = copy.options.icon || "";
   o.icon_url = o.icon ? "custom:" + o.icon : "";
-  o.plugins = Array.isArray(copy.options.plugins) ? [...copy.options.plugins] : [];
+  // Inherit the installed copy's plugins (1.6.31): remember them as this page's
+  // starting point, so re-running copyDefaults (a page reopened, another App ID
+  // picked) neither resurrects a removed plugin nor counts inherited ones as a
+  // pending addition. Only plugins added beyond the inherited set are pending.
+  const inherited = Array.isArray(copy.options.plugins) ? copy.options.plugins : [];
+  if (p.pluginsBase === undefined) p.pluginsBase = [...inherited];
+  const added = (o.plugins || []).filter((id) => !p.pluginsBase.includes(id));
+  o.plugins = [...new Set([...inherited, ...added])];
 }
 /** The version an app's page starts on: the newest stable one; a track's (nightly, beta) when no stable one is
  *  left that its developers do not mark (owner, 1.4.0: "if the newest stable is marked outdated, nightly"). */
@@ -422,8 +429,10 @@ function pluginsRows(p) {
       <div class="muted small ell" dir="auto">${esc(note)}</div></div>
       <button class="get" onclick="removePlugin(${JSON.stringify(id)})">${t("Remove")}</button></div>`;
   }).join("");
-  const pending = (o.plugins || []).length
-    ? `<div class="muted small" style="margin-top:8px">${esc(t("Pending changes: add {0}. They take effect when you sign and install below.", plural((o.plugins || []).length, "plugin")))}</div>` : "";
+  const base = p.pluginsBase || [];
+  const addedCount = (o.plugins || []).filter((id) => !base.includes(id)).length;
+  const pending = addedCount
+    ? `<div class="muted small" style="margin-top:8px">${esc(t("Pending changes: add {0}. They take effect when you sign and install below.", plural(addedCount, "plugin")))}</div>` : "";
   return `${lab(t("Injected plugins"))}<div class="card ics">
       ${rows || `<div class="li"><div class="grow"><div class="muted">${t("No plugins yet. Tap Add plugin, or share a plugin to BariStore from Files.")}</div></div></div>`}
       <button class="li tap" onclick="addPlugin()">${sq("puzzle", COLOURS.purple)}<div class="grow"><div>${t("Add plugin")}</div>
@@ -442,10 +451,13 @@ function addPlugin() {
   }, "file");
 }
 function removePlugin(id) {
+  // Remove only un-chooses the plugin for this install (1.6.31): the file stays
+  // in BariStore's plugin store for the next install. Deleting the file here
+  // made the row come back as "gone" whenever the page rebuilt its options
+  // from the installed app's record, which still listed the plugin.
   const p = cur();
   p.opts.plugins = (p.opts.plugins || []).filter((x) => x !== id);
   render();
-  act("plugin_remove", { id }).then((r) => { if (!r.ok) toast(r.message, true); poll(); });
 }
 /** Advanced › App icon › Choose: the picture shows at once and goes with the install. */
 function choosePageIcon() {
