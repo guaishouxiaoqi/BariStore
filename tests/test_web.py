@@ -329,6 +329,74 @@ class Web(unittest.TestCase):
         self.assertIn("log: cleared", text)
         self.assertIn("still running after clear", text)
 
+    def test_clear_log_mid_task_keeps_the_signing_pages_task_log(self):
+        # 1.6.41 (真机反馈 "清空后签名页任务日志消失、状态行退化为正在处理…"):
+        # the signing page reads the task's own buffer. Clearing the full
+        # log mid-task empties the file and `_recent` to the marker only,
+        # but the task buffer keeps every line of this task, carries no
+        # marker, and polling it never writes old lines back. The task's
+        # later lines are new events: they do join the full log.
+        from baristore import log as log_mod
+        release = threading.Event()
+        began = threading.Event()
+
+        def job(app):
+            app.step("Signing")
+            began.set()
+            release.wait(10)
+            app.step("Packing the app")
+            log_mod.line("task: after clear step")
+            return "held"
+
+        self.assertTrue(self.app.spawn("Holding tasklog", {"action": "update", "bundle_id": "com.x"}, job))
+        try:
+            self.assertTrue(began.wait(5))
+            for _ in range(100):
+                if self.app.snapshot()["task"].get("step") == "Signing":
+                    break
+                threading.Event().wait(0.02)
+            task = self.app.snapshot()["task"]
+            self.assertEqual(task["step"], "Signing")
+            since = task["started_ms"]
+            r, data = self.request("GET", "/%s/api/tasklog?since=%d" % (KEY, since))
+            self.assertEqual(r.status, 200)
+            before = json.loads(data)["lines"]
+            self.assertTrue(any("task: Signing" in ln for ln in before), before)
+            self.assertTrue(self.action(action="clear_log")["ok"])
+            # Full log: only the marker remains.
+            self.assertEqual([ln.split(" ", 1)[1] for ln in log_mod.recent()], ["log: cleared"])
+            with open(state.path("baristore.log"), encoding="utf-8") as f:
+                self.assertEqual([ln.split(" ", 1)[1] for ln in f.read().splitlines()], ["log: cleared"])
+            # The signing page's task log is unchanged and marker-free, and
+            # the status step (from the task itself) did not degrade.
+            r, data = self.request("GET", "/%s/api/tasklog?since=%d" % (KEY, since))
+            after = json.loads(data)["lines"]
+            self.assertEqual(after, before)
+            self.assertFalse(any("log: cleared" in ln for ln in after), after)
+            self.assertEqual(self.app.snapshot()["task"]["step"], "Signing")
+            # Polling the task log wrote nothing back into the cleared file.
+            with open(state.path("baristore.log"), encoding="utf-8") as f:
+                self.assertEqual([ln.split(" ", 1)[1] for ln in f.read().splitlines()], ["log: cleared"])
+        finally:
+            release.set()
+        for _ in range(100):
+            if not self.app.busy():
+                break
+            threading.Event().wait(0.05)
+        self.action(action="dismiss")
+        # New lines after the clear are new events in the full log; the old
+        # ones stay gone from the file but remain on the signing page.
+        with open(state.path("baristore.log"), encoding="utf-8") as f:
+            text = f.read()
+        self.assertIn("log: cleared", text)
+        self.assertIn("after clear step", text)
+        self.assertNotIn("task: Signing\n", text.replace("task: Signing", "task: Signing", 1) if False else text.split("log: cleared", 1)[1])
+        r, data = self.request("GET", "/%s/api/tasklog?since=%d" % (KEY, since))
+        lines = json.loads(data)["lines"]
+        self.assertTrue(any("task: Signing" in ln for ln in lines), lines)
+        self.assertTrue(any("after clear step" in ln for ln in lines), lines)
+        self.assertFalse(any("log: cleared" in ln for ln in lines), lines)
+
     def test_the_log_page_offers_clear_behind_a_confirmation(self):
         # 1.6.40: the button sits with Copy / Run checks, asks first (danger,
         # cancelling changes nothing), and only the confirmed run calls the

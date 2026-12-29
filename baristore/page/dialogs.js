@@ -505,6 +505,12 @@ function signBottom(task) {
   // also matched a signing stage, leaving the button greyed and mislabeled.
   const installed = !!task?.done && !task.error && !!task.from_signing && task.action === "install_signed_again";
   const instLabel = installed ? t("Installed") : t("Install");
+  // 1.6.41 (真机反馈 "取消按钮换一个位置，这里不协调"): while the task runs there is no
+  // separate Cancel row under the log any more — the foot's right side carries Cancel
+  // instead of Share/Install (the file name keeps its slot on the left, "—" until a
+  // package is kept). Cancelling behaves exactly as the old row did.
+  if (!task?.done) return `<div class="signfoot"><span class="signfile ell" dir="ltr">${kept ? esc(task.signed_ipa.name) : "—"}</span>
+    <button class="btn sec bad" onclick="cancelTask()"${task?.cancelling ? " disabled" : ""}><span>${task?.cancelling ? t("Cancelling…") : t("Cancel")}</span></button></div>`;
   return `<div class="signfoot"><span class="signfile ell" dir="ltr">${kept ? esc(task.signed_ipa.name) : "—"}</span>
     <button class="btn sec" ${kept && !installing ? "" : "disabled"} onclick="exportSignedIPA('${bid}')">${ic("share")}<span>${t("Share")}</span></button>
     <button class="btn" ${kept && !installing && !installed ? "" : "disabled"} onclick="installSignedAgainHere('${bid}', '${appName}')">${ic("dl")}<span>${instLabel}</span></button></div>`;
@@ -535,7 +541,7 @@ function installSignedAgainHere(id, name) {
  *  share flow are matched against their real source templates (动态值原样
  *  填入中文句式), anything unmatched stays exactly as logged. */
 const SIGN_ZH_CATS = { System: "系统", Task: "任务", Injector: "注入", IPA: "应用包", Signer: "签名",
-  Device: "设备", Install: "安装", Network: "网络", Page: "页面", Bridge: "桥接", Apple: "苹果", Shortcut: "快捷指令" };
+  Device: "设备", Install: "安装", Network: "网络", Page: "页面", Bridge: "桥接", Apple: "苹果", Shortcut: "快捷指令", Log: "日志" };
 const SIGN_ZH_STAGES = { CreatingStagingDirectory: "创建暂存目录", ExtractingPackage: "解压安装包",
   InspectingPackage: "检查安装包", PreflightingApplication: "预检应用", VerifyingApplication: "验证应用",
   CreatingContainer: "创建容器", InstallingApplication: "安装应用", RegisteringApplication: "登记应用",
@@ -703,18 +709,34 @@ VIEWS.signing = (p) => {
   // in English ("MG Live signed"); in a zh interface show it in the same Chinese shape
   // as the log lines ("MG Live 已签名"), keeping the app name itself untouched.
   const doneTitle = LANG_CODE === "zh" && task?.title ? signDoneTitleZh(task.title) : (task?.title || signingName(p));
+  // 1.6.41: the running status text comes from the task itself (task.step,
+  // set by step()/progress()), with this task's own log buffer as the
+  // fallback — never from the shared full-log tail. Clearing the full log
+  // mid-task empties that shared tail (the old "Working…" fallback), but
+  // task.step and the task buffer both survive it, so the status keeps
+  // showing the real step (开始签名 etc.) instead of degrading.
+  const lastTaskLine = (() => {
+    const ls = signLog.lines || [];
+    for (let i = ls.length - 1; i >= 0; i--) {
+      const rest = ls[i].slice(13);
+      const cut = rest.indexOf(": ");
+      const what = cut > 0 ? rest.slice(cut + 2) : rest;
+      if (what && !what.startsWith("log: cleared")) return signLogZh("", what);
+    }
+    return "";
+  })();
+  const runStep = LANG_CODE === "zh" ? (signLogZh("", task?.step || "") || lastTaskLine || t("Working…")) : tr(task?.step || "Working…");
   const status = !task ? `<div class="signstatus">${t("Working…")}</div>`
     : state === "installed" ? `<div class="signstatus"><span class="signok">${ic("check")}</span><span>${t("Finished")}</span><span class="grow ell" dir="auto">${esc(doneTitle)}</span>${task.started_ms ? `<span class="signtime" dir="ltr">${elapsedTime(task.started_ms)}</span>` : ""}</div>`
     : state === "signed" ? `<div class="signstatus"><span class="signok">${ic("check")}</span><span>${t("Signing finished")}</span><span class="grow ell" dir="auto">${esc(doneTitle)}</span>${task.started_ms ? `<span class="signtime" dir="ltr">${elapsedTime(task.started_ms)}</span>` : ""}</div>`
     : state === "failed" ? `<div class="signstatus bad"><span class="signbad">${ic("x")}</span><span>${t("Failed")}</span><span class="grow" dir="auto">${esc(tr(task.error || task.step || ""))}</span></div>`
-    : `<div class="signstatus">${taskRing(task, 28, "")}<span class="grow ell" dir="auto">${esc(LANG_CODE === "zh" ? (signLogZh("", task.step || "") || t("Working…")) : tr(task.step || "Working…"))}</span>${pct != null ? `<span class="signtime" dir="ltr">${Math.round(pct)}%</span>` : ""}</div>`;
+    : `<div class="signstatus">${taskRing(task, 28, "")}<span class="grow ell" dir="auto">${esc(runStep)}</span>${pct != null ? `<span class="signtime" dir="ltr">${Math.round(pct)}%</span>` : ""}</div>`;
   const close = done ? `<button class="signclose" onclick="leaveSigning()">${t("Close")}</button>`
     : `<button class="signclose" disabled>${t("Close")}</button>`;
   // 1.6.38: LCSign's right-hand log button, with a real job here too — the full
   // log (Options › Log), not just this task's lines. It stays usable while the
   // task runs (read-only); the Close side stays disabled until the task ends.
   const fulllog = `<button class="signlogbtn" onclick="push({kind:'log'})" aria-label="${esc(t("Log"))}">${ic("term")}</button>`;
-  const cancel = done ? "" : `<div class="signcancel"><button class="btn sec" onclick="cancelTask()"${task?.cancelling ? " disabled" : ""}>${task?.cancelling ? t("Cancelling…") : t("Cancel")}</button></div>`;
   maybeAskInstall(p, task);
   setTimeout(() => refreshSignLog(p), 0);
   return `<div class="signpage">
@@ -724,7 +746,6 @@ VIEWS.signing = (p) => {
     ${status}
     <div class="signbar"><i style="width:${bar}%"></i></div>
     <div class="signlog" id="signlog" role="log" aria-live="polite">${signLogHtml(p)}</div>
-    ${cancel}
     ${signBottom(task)}
   </div>`;
 };

@@ -369,9 +369,10 @@ body.down #ovl { visibility: hidden; }
    definite at every level — .pg is absolute inset:0 (base.css), so .sc and .pc are given the
    full height too and .signpage fills them (height: 100%) instead of a 100dvh-minus-90px guess
    whose parent chain was auto, which left .signlog at its content height with a blank gap under
-   it and, while signing, pushed the foot and the Cancel row out of place. The Cancel row stays
-   in the flex column (flex:none) right under the log, so the log shrinks to fit it and the foot
-   never leaves the bottom. */
+   it and, while signing, pushed the foot out of place. 1.6.41 (真机反馈 "取消按钮换一个位置"):
+   the separate Cancel row under the log is gone — while a task runs the foot carries Cancel
+   on its right side instead of Share/Install, so the log fills straight down to the foot and
+   the foot never leaves the bottom. */
 .pg:has(> .sc > .pc > .signpage) { overflow: hidden; }
 .pg:has(> .sc > .pc > .signpage) > .sc { overflow: hidden; height: 100%; }
 .pg:has(> .sc > .pc > .signpage) > .sc > .pc { height: 100%; padding-bottom: 0; }
@@ -418,7 +419,6 @@ body.down #ovl { visibility: hidden; }
 .signloglvl { color: var(--muted); text-align: center; }
 .signlogwho { color: var(--acc); font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .signlogwhat { overflow-wrap: anywhere; }
-.signcancel { flex: none; display: flex; justify-content: center; margin-top: 12px; }
 .signfoot { flex: none; display: flex; align-items: center; gap: 10px; margin-top: 14px; }
 .signfoot .signfile { flex: 1; min-width: 0; font-size: 13px; color: var(--muted); }
 .signfoot .btn { flex: none; width: auto; min-height: 44px; padding: 10px 18px; font-size: 15px; }

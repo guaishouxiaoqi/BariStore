@@ -15,7 +15,7 @@ from . import VERSION, ashell, enterprise, held, home, http, install, lcapps, li
 from .apple import anisette, gsa, portal as portal_mod
 from .device import jit, jsjit, services, session as session_mod
 from .install import Installed
-from .log import line as log
+from .log import begin_task, line as log
 from .pairing import flow, netinfo
 from .sign import bundle, p12
 
@@ -638,6 +638,10 @@ class App:
                                       "shortcut_task_id": os.urandom(16).hex() if shortcut_control else "",
                                       "shortcut_stage_id": 0, "shortcut_status": "",
                                       "shortcut_reported_stage_id": 0}
+                    # 1.6.41: start this task's signing-page log buffer at its
+                    # started_ms, before the "task: start" line below — a
+                    # mid-task full-log clear must not wipe the page's lines.
+                    begin_task(self.i["task"]["started_ms"])
                 mark_task(title, retry)
                 log("task: start %s" % title)
                 summary = False

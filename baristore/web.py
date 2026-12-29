@@ -206,16 +206,18 @@ class Handler(BaseHTTPRequestHandler):
             # 1.6.32: the signing page's log (LCSign-style): the recent log lines from the
             # current task's start (`since`, ms) on. Read-only; the full log stays in
             # Options › Help › Log. `since` absent or 0 gives the last lines only.
-            from .log import recent as _recent
+            # 1.6.41: read the task's own buffer, not the shared recent lines:
+            # clearing the full log mid-task empties `_recent` (and used to
+            # wipe this page down to the "log: cleared" marker). The task
+            # buffer is untouched by a clear, never carries the marker, and
+            # polling it writes nothing back into the cleared file.
+            from .log import task_lines
             q = urllib.parse.parse_qs(query, keep_blank_values=True)
             try:
                 since = int((q.get("since") or ["0"])[0])
             except ValueError:
                 since = 0
-            lines = _recent()
-            if since > 0:
-                stamp = time.strftime("%H:%M:%S", time.localtime(since / 1000))
-                lines = [ln for ln in lines if ln[:8] >= stamp]
+            lines = task_lines(since)
             return self._json({"lines": lines[-200:]})
         self._send(404)
 

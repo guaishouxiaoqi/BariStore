@@ -424,7 +424,11 @@ class SigningPage(unittest.TestCase):
         folder = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "baristore")
         src = open(os.path.join(folder, "web.py"), encoding="utf-8").read()
         self.assertIn('route == "/api/tasklog"', src)
-        self.assertIn("from .log import recent", src)
+        # 1.6.41: the task log comes from the task's own buffer, so a
+        # mid-task full-log clear cannot wipe the signing page's lines.
+        self.assertIn("from .log import task_lines", src)
+        self.assertIn("task_lines(since)", src)
+        self.assertNotIn("from .log import recent", src)
 
     def test_signing_page_layout_holds_the_viewport(self):
         # 1.6.33 (真机反馈): the page layer scrolled with the signing page in it, so the Close
@@ -446,11 +450,26 @@ class SigningPage(unittest.TestCase):
         self.assertNotIn("height: calc(100dvh", css)                  # no viewport guess any more (the 1.6.38 note above names it, the rule is gone)
         self.assertIn(".signlog { flex: 1; min-height: 0;", css)     # 1.6.36: the log fills the middle, whatever its length
         self.assertNotIn("max-height: 52dvh", css)                   # no content-height cap lifting the foot off the bottom
-        self.assertIn(".signcancel { flex: none; display: flex;", css)  # the Cancel row sits in the column, right under the log — it shrinks the log, never pushes the foot out
+        # 1.6.41 (真机反馈 "取消按钮换一个位置，这里不协调"): no separate Cancel row any
+        # more — while a task runs the foot carries Cancel instead of Share/Install, so
+        # the log fills straight down to the foot with no extra row or gap.
+        self.assertNotIn("signcancel", css)
+        self.assertNotIn("signcancel", self._page("dialogs.js"))
         self.assertIn(".signfoot { flex: none; display: flex;", css)  # the foot is pinned at the very bottom of the column
         self.assertIn(".signfoot .btn { flex: none; width: auto;", css)  # not width: 100%
         boot = self._page("boot.js")
         self.assertIn('cur()?.kind === "signing" && before.task !== s.task', boot)
+    def test_cancel_lives_in_the_signing_foot_while_running(self):
+        # 1.6.41: running → the foot's right side is Cancel (sec + bad, the same
+        # cancelTask() as the old row, Cancelling… while it stops) and Share/Install
+        # are not rendered; finished → the foot is file name + Share + Install again.
+        src = self._page("dialogs.js")
+        self.assertIn('if (!task?.done) return `<div class="signfoot">', src)
+        self.assertIn('class="btn sec bad" onclick="cancelTask()"', src)
+        self.assertIn('task?.cancelling ? t("Cancelling…") : t("Cancel")', src)
+        foot = src[src.index("function signBottom(task)"):src.index("/** Install the kept package again")]
+        self.assertLess(foot.index("cancelTask()"), foot.index("exportSignedIPA("))  # Cancel branch first
+        self.assertIn('kept ? esc(task.signed_ipa.name) : "—"', foot)                # file slot kept in both states
     def test_signing_stage_signs_only(self):
         # 1.6.34 (真机反馈 "这个流程不对"): entering the signing page must not install.
         # The install sheet sends sign_only, so the task stops after signing and keeping
@@ -600,8 +619,9 @@ class SigningPage(unittest.TestCase):
         logpy = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "baristore", "log.py"), encoding="utf-8").read()
         self.assertIn("time.localtime(now)", logpy)
         self.assertNotIn("gmtime", logpy)
-        webpy = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "baristore", "web.py"), encoding="utf-8").read()
-        self.assertIn('time.strftime("%H:%M:%S", time.localtime(since / 1000))', webpy)
+        # 1.6.41: the since-filter moved into log.task_lines (the task buffer),
+        # still on local time so tasklog stamps and line stamps compare alike.
+        self.assertIn('time.strftime("%H:%M:%S", time.localtime(since_ms / 1000))', logpy)
 
     def test_the_signing_log_shows_chinese_in_a_zh_interface(self):
         # 1.6.39 (真机反馈 "和LCSign中一样用简体中文显示"): display layer only, zh only —
@@ -638,8 +658,13 @@ class SigningPage(unittest.TestCase):
         self.assertIn("已发送 ${m[1]} MB", src)                                   # sent N MB in T s (S MB/s)
         # unmatched lines fall back to the logged text, never an invented translation
         self.assertIn("return what;", src)
-        # an empty running step must not render blank in a zh interface
-        self.assertIn('signLogZh("", task.step || "") || t("Working…")', src)
+        # 1.6.41: an empty running step must not render blank in a zh
+        # interface — task.step first, then this task's last buffered
+        # line, then the Working… fallback. A clear marker never becomes
+        # the status text, and the Log category has its Chinese name.
+        self.assertIn('signLogZh("", task?.step || "") || lastTaskLine || t("Working…")', src)
+        self.assertIn('!what.startsWith("log: cleared")', src)
+        self.assertIn('Log: "日志"', src)
         # the status row's finished title is localized the same way ("MG Live signed" → MG Live 已签名)
         self.assertIn("const doneTitle =", src)
         self.assertIn("function signDoneTitleZh(title)", src)
