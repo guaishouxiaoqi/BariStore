@@ -441,59 +441,73 @@ class Web(unittest.TestCase):
         self.assertTrue(any("after clear step" in ln for ln in lines), lines)
         self.assertFalse(any("log: cleared" in ln for ln in lines), lines)
 
-    def test_the_log_page_offers_clear_behind_a_confirmation(self):
-        # 1.6.40: the button sits with Copy / Run checks, asks first (danger,
-        # cancelling changes nothing), and only the confirmed run calls the
-        # backend and re-reads the emptied log.
+    def test_the_log_page_shows_the_current_task_without_a_clear_button(self):
+        # 1.6.44 (owner: "改成当前的，然后就不清空了"): the page opened from
+        # the signing page and from Options is the CURRENT signing/install
+        # task's log (the 1.6.41 per-task buffer, same rendering as the
+        # signing page) — no whole-history file tail, no doctor header, no
+        # Clear button or confirmation: the next task replaces it on its
+        # own. The full diagnostic report stays in `baristore log` /
+        # doctor.report; the backend clear stays as an internal capability
+        # (its file/recent tests below still pin it) with no page entry.
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         with open(os.path.join(root, "baristore", "page", "options.js"), encoding="utf-8") as f:
             options = f.read()
-        self.assertIn('class="btn sec bad" onclick="confirmClearLog()">${t("Clear log")}', options)
-        self.assertLess(options.index('onclick="copyLog()"'), options.index('onclick="confirmClearLog()"'))
-        self.assertIn("function confirmClearLog()", options)
-        self.assertIn('ask({ title: t("Clear the log?")', options)
-        self.assertIn("danger: true, run: clearLog", options)
-        self.assertIn('act("clear_log")', options)
-        self.assertIn("showLog(cur(), false)", options)
-        # The backend action exists and stays quiet in the page log like log/checks.
-        self.assertIn('"clear_log"', open(os.path.join(root, "baristore", "web.py"), encoding="utf-8").read())
-        # 1.6.43 (owner's screen recording): the emptied record's marker is
-        # the LAST line of a long report, and the box used to open scrolled
-        # to the (unchanged) doctor header — so a successful clear looked
-        # exactly like no clear at all. The page now lands on the newest
-        # lines when a report is shown, and says the clear worked.
-        self.assertIn("box.scrollTop = box.scrollHeight", options)
-        self.assertIn('toast(t("Log cleared."))', options)
+        self.assertNotIn("confirmClearLog", options)
+        self.assertNotIn("clearLog", options)
+        self.assertNotIn('act("clear_log")', options)
+        self.assertNotIn('onclick="confirmClearLog()"', options)
+        self.assertNotIn('showLog(cur(), true)', options)
+        self.assertNotIn("Running checks", options)
+        self.assertNotIn('act("checks")', options)
+        self.assertIn('act("log", { since })', options)
+        self.assertIn("function logLineHtml(ln)", options)
+        self.assertIn("signCategoryZh(cat)", options)
+        self.assertIn("signLogZh(who, what)", options)
+        self.assertIn('t("Current signing log")', options)
+        self.assertIn('t("No signing log yet.")', options)
+        self.assertIn('onclick="copyLog()"', options)
+        self.assertIn("p.lines.map(logLineHtml).join(\"\")", options)
 
-    def test_clear_log_by_the_recording_steps_stays_cleared_everywhere(self):
-        # 1.6.43: the owner's 1.6.42 screen recording, replayed through the
-        # real endpoints — open the Log page (act log), confirm the clear
-        # (act clear_log), re-read at once, again after a pause, and again
-        # as if re-entering the page. The backend was already correct
-        # (file, Log page and `baristore log` agree: marker + new lines
-        # only); this pins that agreement so the remaining defect — the
-        # view hiding the marker at the bottom of the box — cannot return
-        # wearing a backend disguise.
+    def test_the_log_page_reads_only_the_current_tasks_buffer(self):
+        # 1.6.44: global history lines never reach the page; the current
+        # task's lines do (mid-task snapshot and complete after it ends);
+        # a new task replaces them with no clear anywhere; with no task
+        # run yet this run the page is honestly empty. The doctor report
+        # and `baristore log` semantics are untouched.
         from baristore import doctor, log as log_mod
-        path = state.path("baristore.log")
-        for i in range(30):
-            log_mod.line("install: recording-era line %02d" % i)
-        before = self.action(action="log")
-        self.assertTrue(before["ok"])
-        self.assertIn("recording-era line 00", before["message"])
-        self.assertIn("recording-era line 29", before["message"])
-        self.assertEqual(self.action(action="clear_log"), {"ok": True, "message": "Log cleared."})
-        log_mod.line("page: first line after the clear")
-        for _ in range(3):
-            report = self.action(action="log")["message"]
-            self.assertNotIn("recording-era", report)
-            self.assertIn("log: cleared", report)
-            self.assertIn("first line after the clear", report)
-            self.assertLess(report.index("log: cleared"), report.index("first line after the clear"))
-            time.sleep(0.2)
-        self.assertNotIn("recording-era", doctor.report(self.app, False))
-        with open(path, encoding="utf-8") as f:
-            self.assertNotIn("recording-era", f.read())
+        import time as _time
+        # Another suite may have left the log module's held handle on a
+        # replaced file; reopen it on the current home so this line lands
+        # in the file every reader here opens.
+        if log_mod._file is not None:
+            log_mod._file.close()
+            log_mod._file = None
+        log_mod.line("install: GLOBAL-HISTORY old line")
+        self.assertIn("GLOBAL-HISTORY", state.read_text("baristore.log"))
+        self.assertIn("GLOBAL-HISTORY", doctor.report(self.app, False).split("--- last log lines ---")[-1]
+                        if "--- last log lines ---" in doctor.report(self.app, False) else doctor.report(self.app, False))
+        start = int(_time.time() * 1000)
+        log_mod.begin_task(start)
+        log_mod.line("task: CURRENT-TASK first line")
+        got = self.action(action="log", since=start)
+        self.assertTrue(got["ok"])
+        text = "\n".join(got["lines"])
+        self.assertIn("CURRENT-TASK first line", text)
+        self.assertNotIn("GLOBAL-HISTORY", text)
+        self.assertNotIn("last log lines", text)
+        self.assertNotIn("log: cleared", text)
+        log_mod.line("task: CURRENT-TASK second line")
+        got = self.action(action="log", since=start)
+        self.assertIn("CURRENT-TASK second line", "\n".join(got["lines"]))
+        start2 = int(_time.time() * 1000) + 5
+        log_mod.begin_task(start2)
+        log_mod.line("task: NEXT-TASK line")
+        got = self.action(action="log", since=start2)
+        text = "\n".join(got["lines"])
+        self.assertIn("NEXT-TASK line", text)
+        self.assertNotIn("CURRENT-TASK", text)
+        self.assertNotIn("GLOBAL-HISTORY", text)
 
     def test_extended_virtual_addressing_lives_in_advanced_without_a_routine_question(self):
         # 1.6.43 (owner: "也放在高级配置中，不然操作有点复杂"): the choice is

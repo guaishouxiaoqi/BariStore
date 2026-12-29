@@ -280,7 +280,6 @@
  "Deletes pictures, the copy of the catalog and downloads no installed app needs. Installed apps and their stored IPAs stay.": "Supprime les images, la copie du catalogue et les téléchargements dont aucune app installée n’a besoin. Les apps installées et leurs IPA conservés restent.",
  "Clear stored IPAs?": "Supprimer les IPA conservés ?",
  "Deletes the IPA BariStore keeps for each installed app. The apps stay, but without their IPA: Increased Memory Limit or a new icon waits for the next update, a new certificate downloads the app again, and an IPA you added must be added again.": "Supprime l’IPA que BariStore garde pour chaque app installée. Les apps restent, mais sans leur IPA : la limite de mémoire étendue ou une nouvelle icône attendent la prochaine mise à jour, un nouveau certificat retélécharge l’app, et un IPA que vous avez ajouté doit être ajouté à nouveau.",
- "Running checks (network, tunnel, Apple sign-in)…": "Vérifications en cours (réseau, tunnel, connexion à Apple)…",
  "Write the title and description in English.": "Rédigez le titre et la description en anglais.",
  "What did you do, what happened, and what did you expect?": "Qu’avez-vous fait, que s’est-il passé et à quoi vous attendiez-vous ?",
  "What would you like BariStore to do, and why?": "Que souhaitez-vous que BariStore fasse, et pourquoi ?",
@@ -294,7 +293,8 @@
  "Close": "Fermer",
  "Failed": "Failed",
  "Continue": "Continuer",
- "No password, token or key is in here.": "Aucun mot de passe, jeton ni clé ici.",
+ "Current signing log": "Journal de signature actuel",
+ "No signing log yet.": "Aucun journal de signature pour le moment. Lancez d'abord une signature ou une installation.",
  "Run checks": "Lancer les vérifications",
  "Share": "Partager",
  "Back": "Retour",
@@ -1175,7 +1175,5 @@
  "Installing": "Installing",
  "Couldn't sign {0}": "Couldn't sign {0}",
  "Clear log": "Effacer le journal",
- "Clear the log?": "Effacer le journal ?",
- "Deletes the log lines kept so far. This cannot be undone. A task that is running keeps running, and its new lines are kept.": "Supprime les lignes du journal conservées jusqu'ici. C'est irréversible. Une tâche en cours continue, et ses nouvelles lignes sont conservées.",
  "Log cleared.": "Journal effacé."
 }

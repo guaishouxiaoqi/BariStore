@@ -280,7 +280,6 @@
  "Deletes pictures, the copy of the catalog and downloads no installed app needs. Installed apps and their stored IPAs stay.": "Удаляет изображения, копию каталога и загрузки, не нужные установленным приложениям. Установленные приложения и их сохраненные IPA остаются.",
  "Clear stored IPAs?": "Удалить сохраненные IPA?",
  "Deletes the IPA BariStore keeps for each installed app. The apps stay, but without their IPA: Increased Memory Limit or a new icon waits for the next update, a new certificate downloads the app again, and an IPA you added must be added again.": "Удаляет IPA, которые BariStore хранит для каждого установленного приложения. Приложения остаются, но без своих IPA: увеличенный лимит памяти или новый значок будут ждать следующего обновления, новый сертификат загрузит приложение заново, а добавленный вами IPA придется добавить снова.",
- "Running checks (network, tunnel, Apple sign-in)…": "Выполняются проверки (сеть, туннель, вход в Apple)…",
  "Write the title and description in English.": "Напишите заголовок и описание на английском языке.",
  "What did you do, what happened, and what did you expect?": "Что вы сделали, что произошло и чего вы ожидали?",
  "What would you like BariStore to do, and why?": "Что должен делать BariStore и зачем?",
@@ -294,7 +293,8 @@
  "Close": "Закрыть",
  "Failed": "Failed",
  "Continue": "Продолжить",
- "No password, token or key is in here.": "Здесь нет паролей, токенов и ключей.",
+ "Current signing log": "Текущий журнал подписи",
+ "No signing log yet.": "Журнала подписи пока нет. Сначала выполните подпись или установку.",
  "Run checks": "Запустить проверки",
  "Share": "Поделиться",
  "Back": "Назад",
@@ -1218,7 +1218,5 @@
  "Installing": "Installing",
  "Couldn't sign {0}": "Couldn't sign {0}",
  "Clear log": "Очистить журнал",
- "Clear the log?": "Очистить журнал?",
- "Deletes the log lines kept so far. This cannot be undone. A task that is running keeps running, and its new lines are kept.": "Удаляет строки журнала, сохранённые до сих пор. Это нельзя отменить. Запущенная задача продолжит работу, а её новые строки сохранятся.",
  "Log cleared.": "Журнал очищен."
 }

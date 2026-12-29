@@ -280,7 +280,6 @@
  "Deletes pictures, the copy of the catalog and downloads no installed app needs. Installed apps and their stored IPAs stay.": "Elimina imágenes, la copia del catálogo y las descargas que ninguna app instalada necesita. Las apps instaladas y sus IPA guardados se conservan.",
  "Clear stored IPAs?": "¿Borrar los IPA guardados?",
  "Deletes the IPA BariStore keeps for each installed app. The apps stay, but without their IPA: Increased Memory Limit or a new icon waits for the next update, a new certificate downloads the app again, and an IPA you added must be added again.": "Elimina el IPA que BariStore guarda de cada app instalada. Las apps se conservan, pero sin su IPA: el Límite de memoria ampliado o un ícono nuevo esperan a la próxima actualización, un certificado nuevo vuelve a descargar la app y un IPA que agregaste debe agregarse de nuevo.",
- "Running checks (network, tunnel, Apple sign-in)…": "Ejecutando comprobaciones (red, túnel, inicio de sesión en Apple)…",
  "Write the title and description in English.": "Escribe el título y la descripción en inglés.",
  "What did you do, what happened, and what did you expect?": "¿Qué hiciste, qué pasó y qué esperabas?",
  "What would you like BariStore to do, and why?": "¿Qué te gustaría que hiciera BariStore y por qué?",
@@ -294,7 +293,8 @@
  "Close": "Cerrar",
  "Failed": "Failed",
  "Continue": "Continuar",
- "No password, token or key is in here.": "Aquí no hay contraseñas, tokens ni claves.",
+ "Current signing log": "Registro de firma actual",
+ "No signing log yet.": "Aún no hay registro de firma. Ejecuta primero una firma o instalación.",
  "Run checks": "Ejecutar comprobaciones",
  "Share": "Compartir",
  "Back": "Atrás",
@@ -1175,7 +1175,5 @@
  "Installing": "Installing",
  "Couldn't sign {0}": "Couldn't sign {0}",
  "Clear log": "Borrar el registro",
- "Clear the log?": "¿Borrar el registro?",
- "Deletes the log lines kept so far. This cannot be undone. A task that is running keeps running, and its new lines are kept.": "Borra las líneas del registro guardadas hasta ahora. No se puede deshacer. Una tarea en curso sigue en curso y sus líneas nuevas se conservan.",
  "Log cleared.": "Registro borrado."
 }

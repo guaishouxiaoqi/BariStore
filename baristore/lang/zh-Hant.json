@@ -280,7 +280,6 @@
  "Deletes pictures, the copy of the catalog and downloads no installed app needs. Installed apps and their stored IPAs stay.": "刪除圖片、目錄副本以及已安裝 App 不需要的下載。已安裝的 App 及其儲存的 IPA 會保留。",
  "Clear stored IPAs?": "清除儲存的 IPA？",
  "Deletes the IPA BariStore keeps for each installed app. The apps stay, but without their IPA: Increased Memory Limit or a new icon waits for the next update, a new certificate downloads the app again, and an IPA you added must be added again.": "刪除 BariStore 為每個已安裝 App 保留的 IPA。App 會保留，但沒有 IPA：提高記憶體限制或新圖像需等到下次更新，新憑證會重新下載 App，你添加的 IPA 需要重新添加。",
- "Running checks (network, tunnel, Apple sign-in)…": "正在執行檢查（網路、隧道、Apple 登入）…",
  "Write the title and description in English.": "請用英文填寫標題和說明。",
  "What did you do, what happened, and what did you expect?": "你做了什麼、發生了什麼、你期望發生什麼？",
  "What would you like BariStore to do, and why?": "你希望 BariStore 做什麼？為什麼？",
@@ -294,7 +293,8 @@
  "Close": "關閉",
  "Failed": "失敗",
  "Continue": "繼續",
- "No password, token or key is in here.": "這裡沒有密碼、令牌或密鑰。",
+ "Current signing log": "目前的簽名日誌",
+ "No signing log yet.": "尚無簽名日誌。請先執行一次簽名或安裝。",
  "Run checks": "執行檢查",
  "Share": "共享",
  "Back": "返回",
@@ -1108,7 +1108,5 @@
  "Installing": "正在安裝",
  "Couldn't sign {0}": "無法簽名 {0}",
  "Clear log": "清空日誌",
- "Clear the log?": "清空日誌？",
- "Deletes the log lines kept so far. This cannot be undone. A task that is running keeps running, and its new lines are kept.": "刪除至今保留的日誌記錄，刪除後無法復原。正在執行的任務不會中斷，其新日誌仍會保留。",
  "Log cleared.": "日誌已清空。"
 }

@@ -280,7 +280,6 @@
  "Deletes pictures, the copy of the catalog and downloads no installed app needs. Installed apps and their stored IPAs stay.": "Resimleri, kataloğun kopyasını ve yüklü hiçbir uygulamanın ihtiyaç duymadığı indirmeleri siler. Yüklü uygulamalar ve saklanan IPA'ları kalır.",
  "Clear stored IPAs?": "Saklanan IPA'lar temizlensin mi?",
  "Deletes the IPA BariStore keeps for each installed app. The apps stay, but without their IPA: Increased Memory Limit or a new icon waits for the next update, a new certificate downloads the app again, and an IPA you added must be added again.": "Kayıtlı IPA’lar silinir. Uygulamalar kalır. Elle eklenen IPA’ları tekrar eklemeniz gerekir. Simge ve bellek değişiklikleri sonraki güncellemeyi bekler. Sertifika değişirse IPA yeniden indirilir.",
- "Running checks (network, tunnel, Apple sign-in)…": "Denetimler yapılıyor (ağ, tünel, Apple girişi)…",
  "Write the title and description in English.": "Başlığı ve açıklamayı İngilizce yazın.",
  "What did you do, what happened, and what did you expect?": "Ne yaptınız, ne oldu ve ne bekliyordunuz?",
  "What would you like BariStore to do, and why?": "BariStore'un ne yapmasını istersiniz ve neden?",
@@ -294,7 +293,8 @@
  "Close": "Kapat",
  "Failed": "Failed",
  "Continue": "Devam",
- "No password, token or key is in here.": "Burada parola, token veya anahtar yok.",
+ "Current signing log": "Geçerli imzalama kaydı",
+ "No signing log yet.": "Henüz imzalama kaydı yok. Önce bir imzalama veya kurulum çalıştırın.",
  "Run checks": "Denetimleri çalıştır",
  "Share": "Paylaş",
  "Back": "Geri",
@@ -1174,7 +1174,5 @@
  "Installing": "Installing",
  "Couldn't sign {0}": "Couldn't sign {0}",
  "Clear log": "Günlüğü temizle",
- "Clear the log?": "Günlük temizlensin mi?",
- "Deletes the log lines kept so far. This cannot be undone. A task that is running keeps running, and its new lines are kept.": "Şu ana kadar tutulan günlük satırlarını siler. Bu geri alınamaz. Çalışan bir görev çalışmaya devam eder ve yeni satırları tutulur.",
  "Log cleared.": "Günlük temizlendi."
 }

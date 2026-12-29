@@ -280,7 +280,6 @@
  "Deletes pictures, the copy of the catalog and downloads no installed app needs. Installed apps and their stored IPAs stay.": "画像、カタログのコピー、インストール済みAppに不要なダウンロードを削除します。インストール済みAppとその保存されたIPAは残ります。",
  "Clear stored IPAs?": "保存されたIPAを消去しますか？",
  "Deletes the IPA BariStore keeps for each installed app. The apps stay, but without their IPA: Increased Memory Limit or a new icon waits for the next update, a new certificate downloads the app again, and an IPA you added must be added again.": "BariStoreがインストール済みAppごとに保存しているIPAを削除します。Appは残りますがIPAはなくなります：メモリ制限の引き上げや新しいアイコンは次回のアップデートまで待ち、新しい証明書ではAppが再ダウンロードされ、自分で追加したIPAはもう一度追加する必要があります。",
- "Running checks (network, tunnel, Apple sign-in)…": "チェックを実行中（ネットワーク、トンネル、Appleへのサインイン）…",
  "Write the title and description in English.": "タイトルと説明は英語で入力してください。",
  "What did you do, what happened, and what did you expect?": "何をして、何が起き、何を期待していましたか？",
  "What would you like BariStore to do, and why?": "BariStoreに何をしてほしいですか？その理由は？",
@@ -294,7 +293,8 @@
  "Close": "閉じる",
  "Failed": "Failed",
  "Continue": "続ける",
- "No password, token or key is in here.": "ここにパスワード、トークン、鍵は含まれません。",
+ "Current signing log": "現在の署名ログ",
+ "No signing log yet.": "署名ログはまだありません。先に署名またはインストールを実行してください。",
  "Run checks": "チェックを実行",
  "Share": "共有",
  "Back": "戻る",
@@ -1108,7 +1108,5 @@
  "Installing": "Installing",
  "Couldn't sign {0}": "Couldn't sign {0}",
  "Clear log": "ログを消去",
- "Clear the log?": "ログを消去しますか？",
- "Deletes the log lines kept so far. This cannot be undone. A task that is running keeps running, and its new lines are kept.": "これまでのログ行を削除します。元に戻せません。実行中のタスクは続き、新しい行は保持されます。",
  "Log cleared.": "ログを消去しました。"
 }

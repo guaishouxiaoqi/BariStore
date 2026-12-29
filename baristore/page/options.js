@@ -444,46 +444,52 @@ async function openReport(p, data, photos, token) {
     : " " + t("Add the photos there with GitHub's own button for files.")));
 }
 OPEN.log = (p) => showLog(p, false);
-async function showLog(p, checks) {
-  p.text = checks ? t("Running checks (network, tunnel, Apple sign-in)…") : t("Loading…");
+/** 1.6.44 (owner: "改成当前的，然后就不清空了"): this page is the CURRENT
+ *  signing/install task's log — the same per-task buffer the signing page
+ *  shows (1.6.41), read through /api/tasklog. It never shows the whole
+ *  run history (baristore.log) or the regenerated doctor header, so there
+ *  is nothing to clear: the next task replaces the buffer on its own.
+ *  Mid-task it holds that task's lines so far; after it finishes, its
+ *  complete lines; before any task this run, an honest empty state. */
+async function showLog(p) {
+  p.lines = null;
   render();
-  const r = await act(checks ? "checks" : "log");
-  p.text = r.message;
+  const since = S?.task?.started_ms || 0;
+  const r = await act("log", { since });
+  p.lines = r.ok && Array.isArray(r.lines) ? r.lines : [];
+  p.taskTitle = r.ok ? r.title || "" : "";
   render();
-  // 1.6.43 (真机录屏复现): the report is one long text whose newest lines
-  // (the log tail, and the "log: cleared" marker after a clear) sit at the
-  // very bottom, while the box opens scrolled to its top — the doctor
-  // header, identical before and after a clear. The owner read that top
-  // and reported "日志清不掉". Land on the newest lines instead.
-  const box = $("textarea.log");
+  const box = $(".signlog");
   if (box) box.scrollTop = box.scrollHeight;
 }
-/** 1.6.40: clear the log behind a confirmation (it cannot be undone), then
- *  show the emptied record at once. Cancelling the question changes
- *  nothing; a task running behind this page keeps running and its later
- *  lines still append. */
-function confirmClearLog() {
-  ask({ title: t("Clear the log?"), message: t("Deletes the log lines kept so far. This cannot be undone. A task that is running keeps running, and its new lines are kept."),
-    ok: t("Clear log"), danger: true, run: clearLog });
+/** One raw task-buffer line ("HH:MM:SS.mmm who: what") as the signing page
+ *  draws it: time · level · category · message, zh-mapped on zh only. */
+function logLineHtml(ln) {
+  const modern = ln[8] === ".";
+  const at = modern ? ln.slice(0, 12) : ln.slice(0, 8);
+  const rest = modern ? ln.slice(13) : ln.slice(9);
+  const cut = rest.indexOf(": ");
+  const who = cut > 0 ? rest.slice(0, cut) : "", what = cut > 0 ? rest.slice(cut + 2) : rest;
+  const cat = signCategory(who, what);
+  return `<div class="signlogline"><span class="signlogtime" dir="ltr">${esc(at)}</span><span class="signloglvl">I</span><span class="signlogwho">${esc(signCategoryZh(cat))}</span><span class="signlogwhat" dir="auto">${esc(signLogZh(who, what))}</span></div>`;
 }
-async function clearLog() {
-  const r = await act("clear_log");
-  if (!r.ok) { toast(r.message, true); return; }
-  if (cur()?.kind === "log") await showLog(cur(), false);
-  // 1.6.43: say plainly that it worked, so a cleared log cannot be mistaken
-  // for an uncleared one (the backend already emptied file + memory in
-  // 1.6.40–1.6.42; only the view hid the marker at the bottom).
-  toast(t("Log cleared."));
+/** The plain text Copy puts on the clipboard: the task's own lines,
+ *  exactly as stored (the zh mapping above is display-only). */
+function logText(p) {
+  return (p.lines || []).join("\n");
 }
-VIEWS.log = (p) => pageHtml(t("Log"), `<p class="foot" style="padding-top:0">${t("No password, token or key is in here.")}</p>
-  <div style="padding:12px 16px 0"><textarea class="log" readonly dir="ltr">${esc(p.text || "")}</textarea></div>
-  <div class="btns"><button class="btn" onclick="copyLog()">${t("Copy")}</button><button class="btn sec" onclick="showLog(cur(), true)">${t("Run checks")}</button><button class="btn sec bad" onclick="confirmClearLog()">${t("Clear log")}</button></div>`);
+VIEWS.log = (p) => pageHtml(t("Log"), `<p class="foot" style="padding-top:0">${t("Current signing log")}</p>
+  ${p.taskTitle ? `<p class="foot" style="padding-top:0" dir="auto">${esc(tr(p.taskTitle))}</p>` : ""}
+  <div class="signlog" style="margin:12px 16px 0">${p.lines === null ? `<div class="signlogline muted">${t("Loading…")}</div>`
+    : p.lines.length ? p.lines.map(logLineHtml).join("") : `<div class="signlogline muted">${t("No signing log yet.")}</div>`}</div>
+  <div class="btns"><button class="btn" onclick="copyLog()">${t("Copy")}</button></div>`);
 async function copyLog() {
-  try { await navigator.clipboard.writeText(cur().text || ""); toast("Copied. Paste it where you asked for help."); }
+  const text = logText(cur());
+  try { await navigator.clipboard.writeText(text); toast("Copied. Paste it where you asked for help."); }
   catch (e) {
-    const r = await act("copy", { text: cur().text || "" });
+    const r = await act("copy", { text });
     if (r.ok && r.message) { toast("Copied. Paste it where you asked for help."); return; }
-    const box = $("textarea.log"); box.focus(); box.select(); toast("Selected: tap Copy.");
+    toast(t("Selected: tap Copy."));
   }
 }
 

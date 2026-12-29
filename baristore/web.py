@@ -1026,7 +1026,19 @@ def action(app, r, web):
             opened, message, copied = app.report(*args, prepared=prepared)
             return {"ok": True, "opened": opened, "message": message, "copied": copied}
         if name == "log":
-            return ok(doctor.report(app, False))
+            # 1.6.44 (owner: "改成当前的，然后就不清空了"): the Log page is
+            # the current signing/install task's own log (the 1.6.41
+            # per-task buffer, as on the signing page) — never the whole
+            # run history or the regenerated doctor header, so there is
+            # nothing to clear: the next task replaces it on its own. The
+            # full diagnostic report stays available as `baristore log`
+            # and the checks action. `since` (the task's started_ms, when
+            # the page knows it) only narrows to that task; absent it
+            # means the latest task's buffer as it stands.
+            from .log import task_lines
+            task = app.i.get("task") or {}
+            return {"ok": True, "lines": task_lines(_int(r, "since"))[-200:],
+                    "title": task.get("title") or ""}
         if name == "checks":
             return ok(doctor.report(app, True))
         if name == "clear_log":
