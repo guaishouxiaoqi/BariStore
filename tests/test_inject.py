@@ -436,9 +436,9 @@ class SigningPage(unittest.TestCase):
         # status, foot and "install it now?" sheet never appear (poll only refreshed the overlay).
         css = self._page("screens.css")
         self.assertIn(".pg:has(> .sc > .pc > .signpage)", css)       # the layer does not scroll
-        self.assertIn("height: calc(100dvh - 90px)", css)            # one viewport, exactly
-        self.assertIn(".signlog { flex: 1; min-height: 0;", css)     # the log takes what is left
-        self.assertNotIn("max-height: 46vh", css)                    # no cap leaving a gap under it
+        self.assertIn("height: calc(100dvh - 90px - env(safe-area-inset-top))", css)  # one viewport, exactly (1.6.35: the top inset given back)
+        self.assertIn(".signlog { flex: none; height: auto; max-height: 52dvh;", css)  # 1.6.35: grows with its lines to a cap, then scrolls inside
+        self.assertNotIn(".signlog { flex: 1;", css)                 # no longer stretched over the rest of the screen
         self.assertIn(".signfoot .btn { flex: none; width: auto;", css)  # not width: 100%
         boot = self._page("boot.js")
         self.assertIn('cur()?.kind === "signing" && before.task !== s.task', boot)
@@ -485,6 +485,26 @@ class SigningPage(unittest.TestCase):
         self.assertIn('s === "signed" ? t("Signing finished")', src)
         self.assertIn('state === "signed"', src)
         self.assertIn('const installing = task && !task.done && task.from_signing;', src)
+    def test_signing_page_head_sits_in_the_safe_area(self):
+        # 1.6.35 (真机反馈): this page has no .pbar, so its head sat under the status bar
+        # (only a smudge of the title showed). The page's own top inset must carry the
+        # top safe area, and its height must give that inset back or the foot leaves the
+        # fold; the log card grows with its lines to a cap instead of stretching over
+        # the rest of the screen on a short task.
+        css = self._page("screens.css")
+        self.assertIn("padding: calc(6px + env(safe-area-inset-top)) 16px", css)
+        self.assertIn("height: calc(100dvh - 90px - env(safe-area-inset-top))", css)
+        self.assertIn(".signlog { flex: none; height: auto; max-height: 52dvh;", css)
+        self.assertNotIn(".signlog { flex: 1;", css)
+    def test_signed_stage_keeps_a_tappable_install(self):
+        # 1.6.35 (真机反馈): a finished signing stage showed a greyed "Installed" button.
+        # The label must come from the task itself (its install action finished), never
+        # from comparing the label with its own translation, and only then is it disabled.
+        src = self._page("dialogs.js")
+        self.assertIn('task.action === "install_signed_again" ? "installed" : "signed"', src)
+        self.assertIn('const installed = !!task?.done && !task.error && !!task.from_signing && task.action === "install_signed_again";', src)
+        self.assertIn('kept && !installing && !installed ? "" : "disabled"', src)
+        self.assertNotIn('instLabel !== t("Installed")', src)
 
 
 if __name__ == "__main__":

@@ -479,7 +479,7 @@ function signingApp(p) {
 }
 function signState(task) {
   if (!task) return "signing";
-  if (task.done) return task.error ? "failed" : (task.from_signing ? "signed" : "installed");
+  if (task.done) return task.error ? "failed" : (task.action === "install_signed_again" ? "installed" : "signed");
   return task.from_signing ? "installing" : "signing";
 }
 function signTitle(task) {
@@ -492,10 +492,15 @@ function signBottom(task) {
   const installing = task && !task.done && task.from_signing;
   const bid = kept ? esc(task.signed_ipa.bundle_id) : "";
   const appName = kept ? esc(task.signed_ipa.app_name) : "";
-  const instLabel = task?.done && !task.error && task.from_signing ? t("Installed") : t("Install");
+  // 1.6.35: "Installed" only once this page's own install task finished. A finished
+  // signing stage (from_signing, signed but not installed) must keep a tappable
+  // "Install" — the old check compared the label with its own translation, which
+  // also matched a signing stage, leaving the button greyed and mislabeled.
+  const installed = !!task?.done && !task.error && !!task.from_signing && task.action === "install_signed_again";
+  const instLabel = installed ? t("Installed") : t("Install");
   return `<div class="signfoot"><span class="signfile ell" dir="ltr">${kept ? esc(task.signed_ipa.name) : "—"}</span>
     <button class="btn sec" ${kept && !installing ? "" : "disabled"} onclick="exportSignedIPA('${bid}')">${ic("share")}<span>${t("Share")}</span></button>
-    <button class="btn" ${kept && !installing && instLabel !== t("Installed") ? "" : "disabled"} onclick="installSignedAgainHere('${bid}', '${appName}')">${ic("dl")}<span>${instLabel}</span></button></div>`;
+    <button class="btn" ${kept && !installing && !installed ? "" : "disabled"} onclick="installSignedAgainHere('${bid}', '${appName}')">${ic("dl")}<span>${instLabel}</span></button></div>`;
 }
 /** Install the kept package again from the signing page: no dismiss first (that is the old
  *  square's way), the install runs as a new task and this page follows it in place. */
