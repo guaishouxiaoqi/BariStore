@@ -143,6 +143,8 @@
  "Installed {0}": "مثبّت: {0}",
  "Choose a version": "اختر إصدارًا",
  "Version": "الإصدار",
+ "Started": "Started",
+ "Bundle ID": "Bundle ID",
  "About": "حول",
  "Install to LiveContainer": "التثبيت في LiveContainer",
  "Install": "تثبيت",

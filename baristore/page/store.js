@@ -733,9 +733,10 @@ function install() {
     // 1.6.34: this stage only signs and keeps the package; installing waits for the
     // page's own Install (the sheet's "Install now" or the foot's Install).
     signLog = { since: 0, lines: [], asked: 0 };
-    signAsked = "";
+    signAsked = ""; signAskedFor = "";
     push({ kind: "signing", name: a.name, app_name: p.opts.app_name || "", bundle_id: a.bundle_id || "",
-           icon_url: a.icon_url || a.icon || "", icon: a.icon || "" });
+           icon_url: a.icon_url || a.icon || "", icon: a.icon || "",
+           version: p.opts.custom_version || a.versions[version]?.version || "" });
     const r = await act("install", { key: a.key, version, offer, name: a.name, signer, sign_only: true, ...signed });
     if (!r.ok) toast(r.message, true);
   });
@@ -886,9 +887,9 @@ function installLocal() {
     haptic();
     taskIpa = { name: ipa.name, icon_url: ipa.icon_url, action: "install_local" };
     signLog = { since: 0, lines: [], asked: 0 };
-    signAsked = "";
+    signAsked = ""; signAskedFor = "";
     push({ kind: "signing", name: ipa.name, app_name: p.opts.app_name || "", bundle_id: ipa.bundle_id || "",
-           icon_url: ipa.icon_url || "", icon: "" });
+           icon_url: ipa.icon_url || "", icon: "", version: p.opts.custom_version || ipa.version || "" });
     const r = await act("install_local", { path: ipa.path, name: ipa.name, url: ipa.url || "", signer, sign_only: true, ...signed });
     if (!r.ok) toast(r.message, true);
   });

@@ -214,7 +214,7 @@ class Handler(BaseHTTPRequestHandler):
                 since = 0
             lines = _recent()
             if since > 0:
-                stamp = time.strftime("%H:%M:%S", time.gmtime(since / 1000))
+                stamp = time.strftime("%H:%M:%S", time.localtime(since / 1000))
                 lines = [ln for ln in lines if ln[:8] >= stamp]
             return self._json({"lines": lines[-200:]})
         self._send(404)
@@ -661,7 +661,7 @@ QUIET = frozenset((
     "shortcut_resume",
     "sign_again", "refresh", "refresh_all", "delete", "jit", "add_home", "plugin_remove", "import_cellular_shortcut", "update_app", "update_all", "update", "place_pairing",
     "revoke_certificate", "export_certificate", "import_certificate", "lc_certificate",
-    "extended_virtual_addressing_profile", "export_signed_ipa", "install_signed_again"))
+    "extended_virtual_addressing_profile", "export_signed_ipa", "share_signed_ipa", "install_signed_again"))
 BUSY = "BariStore is busy with another task: try again once it ends."
 
 
@@ -843,6 +843,17 @@ def action(app, r, web):
                             "from_signing": r.get("from_signing") is True})
         if name == "export_signed_ipa":
             return ok(app.export_signed_ipa(_s(r, "bundle_id")))
+        if name == "share_signed_ipa":
+            # 1.6.37: the system share sheet for the kept signed IPA, so the
+            # user picks where it goes (Save to Files, AirDrop, another app).
+            # Cancelling the sheet is the system's business: nothing here
+            # changes state. When no sheet can be presented the page is told
+            # plainly; it never falls back to saving a copy on its own.
+            path = app.kept_signed_path(_s(r, "bundle_id"))
+            if web.bridge.share_file(path):
+                log("export: share sheet shown for %s" % _s(r, "bundle_id"))
+                return ok("")
+            return {"ok": False, "message": "Sharing is not available here."}
         if name == "save_records":
             return started("Saving", lambda a: a.save_records(), renew=False)
         if name == "clear_offline":

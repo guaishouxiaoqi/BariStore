@@ -2052,7 +2052,9 @@ class App:
             with self.lock:
                 self._task()["signed_ipa"] = {"bundle_id": ready.entry.bundle_id,
                                                "name": os.path.basename(kept),
-                                               "app_name": ready.entry.name}
+                                               "app_name": ready.entry.name,
+                                               "version": getattr(ready.prepared, "version", "") or ready.entry.version,
+                                               "cert_serial": getattr(ready.prepared, "cert_serial", "") or ready.entry.cert_serial}
             return kept
         return ""
 
@@ -2875,7 +2877,25 @@ class App:
         """My Apps › Export signed IPA (1.6.30): copy the signed IPA kept at
         its last install into the Files app (a-Shell › BariStore), so the
         user can open it in another tool or share it on. The copy is made
-        here rather than through the page: a signed IPA is tens of MB."""
+        here rather than through the page: a signed IPA is tens of MB.
+        1.6.37: the page's Share no longer uses this copy; it presents the
+        system share sheet for `kept_signed_path` instead. Kept for the
+        older action name and for anything that still asks for a copy."""
+        kept = self.kept_signed_path(bundle_id)
+        name = os.path.basename(kept)
+        with open(kept, "rb") as src, open(os.path.join(state.exports(), name), "wb") as dst:
+            while True:
+                chunk = src.read(1024 * 1024)
+                if not chunk:
+                    break
+                dst.write(chunk)
+        log("export: %s saved to the Files app" % name)
+        return "Saved in the Files app: %s › BariStore › %s." % (ashell.app_name(), name)
+
+    def kept_signed_path(self, bundle_id):
+        """The signed IPA kept for `bundle_id` (1.6.37): the signing page's
+        just-signed package while it is pending, else the one its last
+        install kept. Raises TaskError when neither exists."""
         pending = self.pending_ready.get(bundle_id)
         if pending:
             # The signing page (1.6.34): just signed, not installed yet, so
@@ -2889,15 +2909,7 @@ class App:
             kept = install.kept_signed(e) if e else ""
         if not kept:
             raise TaskError("No signed IPA is kept for this app.")
-        name = os.path.basename(kept)
-        with open(kept, "rb") as src, open(os.path.join(state.exports(), name), "wb") as dst:
-            while True:
-                chunk = src.read(1024 * 1024)
-                if not chunk:
-                    break
-                dst.write(chunk)
-        log("export: %s saved to the Files app" % name)
-        return "Saved in the Files app: %s › BariStore › %s." % (ashell.app_name(), name)
+        return kept
 
     def install_signed_again(self, bundle_id):
         """My Apps › Install signed IPA again (1.6.30): installs the very

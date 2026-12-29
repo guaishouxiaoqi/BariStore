@@ -148,6 +148,34 @@ class Web(unittest.TestCase):
             self.assertEqual(web.action(fake, request, self.web), {"ok": True, "message": "started"})
             self.assertEqual(calls.pop(), expected)
 
+    def test_share_signed_ipa_presents_the_sheet_for_the_kept_path(self):
+        # 1.6.37: Share finds the kept signed IPA and presents the system
+        # sheet for it; when no sheet can be presented the page is told so
+        # plainly (never a silent copy saved instead).
+        shown = []
+
+        class FakeBridge:
+            def share_file(self, path):
+                shown.append(path)
+                return shown == ["/tmp/kept-signed.ipa"]
+
+        class FakeApp:
+            def kept_signed_path(self, bundle_id):
+                self.seen = bundle_id
+                return "/tmp/kept-signed.ipa"
+
+        saved = self.web.bridge
+        self.web.bridge = FakeBridge()
+        self.addCleanup(setattr, self.web, "bridge", saved)
+        fake = FakeApp()
+        r = web.action(fake, {"action": "share_signed_ipa", "bundle_id": "com.example.app"}, self.web)
+        self.assertEqual(r, {"ok": True, "message": ""})
+        self.assertEqual(fake.seen, "com.example.app")
+        self.assertEqual(shown, ["/tmp/kept-signed.ipa"])
+        r = web.action(fake, {"action": "share_signed_ipa", "bundle_id": "com.example.app"}, self.web)
+        self.assertFalse(r["ok"])
+        self.assertIn("not available", r["message"])
+
     def test_update_and_resign_actions_forward_editable_signing_options(self):
         calls = []
 

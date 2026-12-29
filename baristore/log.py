@@ -40,8 +40,10 @@ def trim(path):
 
 
 def stamp():
+    # 1.6.37: local time with milliseconds (HH:MM:SS.mmm), as the signing
+    # page shows it LCSign-style; the device's own clock, no UTC "Z".
     now = time.time()
-    return time.strftime("%H:%M:%S", time.gmtime(now)) + ".%03dZ" % int(now % 1 * 1000)
+    return time.strftime("%H:%M:%S", time.localtime(now)) + ".%03d" % int(now % 1 * 1000)
 
 
 def line(text):

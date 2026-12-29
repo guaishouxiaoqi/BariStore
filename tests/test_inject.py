@@ -506,6 +506,60 @@ class SigningPage(unittest.TestCase):
         self.assertIn('kept && !installing && !installed ? "" : "disabled"', src)
         self.assertNotIn('instLabel !== t("Installed")', src)
 
+    def test_the_ask_never_pops_again_after_installing(self):
+        # 1.6.37 (真机反馈 "点击立即安装后，安装完成又弹出安装提示"): the sheet belongs
+        # to the pure signing task only. Installing spent the ask for that
+        # package instead of clearing it, and a new signing page resets both
+        # marks so a fresh signing can ask again.
+        src = self._page("dialogs.js")
+        self.assertIn('if (task?.action === "install_signed_again") return;', src)
+        self.assertIn("signAskedFor = id", src)
+        self.assertNotIn('signAsked = "";', src.split("function installSignedAgainHere")[1].split("}")[0])
+        store = self._page("store.js")
+        self.assertEqual(store.count('signAsked = ""; signAskedFor = "";'), 2)
+
+    def test_share_presents_the_system_sheet_not_a_copy(self):
+        # 1.6.37 (真机反馈 "点击分享，弹出分享页，而不是直接保存"): every Share entry
+        # point (signing foot, finished square, My Apps) goes through the one
+        # action that presents the system sheet for the kept package; the
+        # copy-to-Files action stays behind its own name.
+        src = self._page("dialogs.js")
+        self.assertIn('act("share_signed_ipa"', src)
+        self.assertNotIn('act("export_signed_ipa"', src)
+        mine = self._page("mine.js")
+        self.assertIn("exportSignedIPA(", mine)
+        bridge = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "baristore", "bridge.py"), encoding="utf-8").read()
+        self.assertIn("UIActivityViewController", bridge)
+        self.assertIn("def share_file(self, path):", bridge)
+        webpy = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "baristore", "web.py"), encoding="utf-8").read()
+        self.assertIn('name == "share_signed_ipa"', webpy)
+        self.assertIn('"share_signed_ipa"', webpy)
+        self.assertIn("web.bridge.share_file(path)", webpy)
+
+    def test_the_signing_log_is_local_time_in_columns(self):
+        # 1.6.37: LCSign-style log — local HH:MM:SS.mmm, level I, category and
+        # message in aligned columns, a rule at each category change, and a
+        # head block with only facts the page really has.
+        src = self._page("dialogs.js")
+        self.assertIn("function signCategory(who, what)", src)
+        self.assertIn('return "Injector"', src)
+        self.assertIn('return "Signer"', src)
+        self.assertIn('return "IPA"', src)
+        self.assertIn("signlogsep", src)
+        self.assertIn("signloghead", src)
+        self.assertIn('class="signloglvl">I</span>', src)
+        self.assertIn('t("Started")', src)
+        self.assertIn('t("Bundle ID")', src)
+        css = self._page("screens.css")
+        self.assertIn(".signlogline { display: grid;", css)
+        self.assertIn("grid-template-columns: auto 12px 78px 1fr;", css)
+        self.assertIn("ui-monospace", css)
+        logpy = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "baristore", "log.py"), encoding="utf-8").read()
+        self.assertIn("time.localtime(now)", logpy)
+        self.assertNotIn("gmtime", logpy)
+        webpy = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "baristore", "web.py"), encoding="utf-8").read()
+        self.assertIn('time.strftime("%H:%M:%S", time.localtime(since / 1000))', webpy)
+
 
 if __name__ == "__main__":
     unittest.main()

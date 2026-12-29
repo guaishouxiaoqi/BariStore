@@ -454,11 +454,14 @@ async function cancelTask() {
   stopPip();
   await act("cancel");
 }
-/** Export the signed IPA kept for an app (1.6.30) to the Files app: copied on
- *  the Python side (too big for the page to carry), so no poll after it. */
+/** Share the signed IPA kept for an app (1.6.37): the Python side presents
+ *  the system share sheet for the kept package (too big for the page to
+ *  carry), so the user picks where it goes. Success needs no toast — the
+ *  sheet itself is the feedback; cancelling it changes nothing. Shared by
+ *  the signing page's foot, the finished square and My Apps alike. */
 async function exportSignedIPA(id) {
-  const r = await act("export_signed_ipa", { bundle_id: id }, false);
-  toast(r.message, !r.ok);
+  const r = await act("share_signed_ipa", { bundle_id: id }, false);
+  if (!r.ok) toast(r.message, true);
 }
 // ---------------------------------------------------------------- the signing page (1.6.32)
 /** The LCSign-style full page behind "Sign and install": Close at the top left, the state in
@@ -506,19 +509,64 @@ function signBottom(task) {
  *  square's way), the install runs as a new task and this page follows it in place. */
 function installSignedAgainHere(id, name) {
   if (!id) return;
-  signAsked = "";
+  // 1.6.37: the ask is spent for this package. Clearing signAsked here (the
+  // old code) let the install task — a new task with a new key and the same
+  // kept package — pop the "install it now?" sheet again when it finished.
+  signAskedFor = id + "|" + (name || "");
   actShown("install_signed_again", { bundle_id: id, name, from_signing: true });
 }
-/** The task's log, grouped as BariStore wrote it: a time, what made the line, then the line. */
+/** The task's log, LCSign-style (1.6.37): local time with milliseconds, the
+ *  level "I" in its own column, the category in its own column and the
+ *  message aligned under the other messages, wrapping onto the message
+ *  column. The category is only a display mapping of the line's own prefix
+ *  (the message text is untouched): the injector's plugin line is Injector,
+ *  signing and packing lines are Signer, reading the app is IPA, and
+ *  everything else keeps its own name with a capital first letter. A rule
+ *  marks each change of category. The head block lists only facts this page
+ *  really has (start time, app, identifier, version, certificate). */
+function signCategory(who, what) {
+  const w = who || "";
+  if (w === "install" && /plugin|injected/i.test(what)) return "Injector";
+  if (w === "install" && /signed|packed|extension/i.test(what)) return "Signer";
+  if (w === "task" && /^Reading the app/i.test(what)) return "IPA";
+  if (w === "task" && /^Signing/i.test(what)) return "Signer";
+  if (w === "task" && /^Packing/i.test(what)) return "Signer";
+  if (w === "install") return "Signer";
+  return w ? w.charAt(0).toUpperCase() + w.slice(1) : "System";
+}
+function signHead(p) {
+  const task = S?.task, kept = task?.signed_ipa || {};
+  const cert = kept.cert_serial
+    ? (S?.setup?.enterprise || []).find((c) => c.serial === kept.cert_serial)?.team_name || ""
+    : (S?.setup?.team_name || "");
+  const rows = [];
+  const started = task?.started_ms || p.started_ms;
+  if (started) rows.push([t("Started"), new Date(started).toLocaleString([], { hour12: false })]);
+  if (signingName(p)) rows.push([t("App"), signingName(p)]);
+  const bid = kept.bundle_id || p.bundle_id;
+  if (bid) rows.push([t("Bundle ID"), bid]);
+  const ver = kept.version || p.version;
+  if (ver) rows.push([t("Version"), ver]);
+  if (cert) rows.push([t("Certificate"), cert]);
+  if (!rows.length) return "";
+  return `<div class="signloghead">${rows.map(([k, v]) => `<span class="signlogheadk">${esc(k)}</span><span class="signlogheadv" dir="auto">${esc(v)}</span>`).join("")}</div>`;
+}
 function signLogHtml(p) {
   const lines = signLog.lines || [];
   if (!lines.length) return `<div class="signlogline muted">${t("Working…")}</div>`;
-  return lines.map((ln) => {
-    const at = ln.slice(0, 8), rest = ln.slice(9);
+  let out = signHead(p), prev = "";
+  for (const ln of lines) {
+    const modern = ln[8] === ".";
+    const at = modern ? ln.slice(0, 12) : ln.slice(0, 8);
+    const rest = modern ? ln.slice(13) : ln.slice(9);
     const cut = rest.indexOf(": ");
     const who = cut > 0 ? rest.slice(0, cut) : "", what = cut > 0 ? rest.slice(cut + 2) : rest;
-    return `<div class="signlogline"><span class="signlogtime" dir="ltr">${esc(at)}</span>${who ? `<span class="signlogwho">${esc(who)}</span>` : ""}<span class="signlogwhat" dir="auto">${esc(what)}</span></div>`;
-  }).join("");
+    const cat = signCategory(who, what);
+    if (prev && cat !== prev) out += `<div class="signlogsep"></div>`;
+    prev = cat;
+    out += `<div class="signlogline"><span class="signlogtime" dir="ltr">${esc(at)}</span><span class="signloglvl">I</span><span class="signlogwho">${esc(cat)}</span><span class="signlogwhat" dir="auto">${esc(what)}</span></div>`;
+  }
+  return out;
 }
 async function refreshSignLog(p) {
   if (!p || p.kind !== "signing" || cur() !== p) return;
@@ -568,15 +616,20 @@ VIEWS.signing = (p) => {
  *  exactly its two buttons (1.6.34: no third Cancel beside Later; tapping outside is Later
  *  too). Later only closes the sheet and stays on the signed page, nothing installed;
  *  Install now runs the kept package through the same page, still without re-signing. */
-let signAsked = "";
+let signAsked = "", signAskedFor = "";
 function maybeAskInstall(p, task) {
+  // 1.6.37: the ask belongs to the pure signing task only. An install task
+  // (from Install now / the foot's Install) never asks again, however it ends.
+  if (task?.action === "install_signed_again") return;
   if (!task?.done || task.error || !task.signed_ipa || !task.from_signing) return;
+  if (signAskedFor && signAskedFor === task.signed_ipa.bundle_id + "|" + (task.signed_ipa.app_name || "")) return;
   const key = task.signed_ipa.bundle_id + "|" + task.signed_ipa.name + "|" + (task.started_ms || "");
   if (signAsked === key || alertBox) return;
   signAsked = key;
   const id = task.signed_ipa.bundle_id, name = task.signed_ipa.app_name;
   setTimeout(() => {
-    if (cur() !== p || alertBox) return;
+    const now = S?.task;
+    if (cur() !== p || alertBox || now?.action === "install_signed_again") return;
     ask({ title: t("Signing finished"), message: t("Install it now? You can still use Share or Install below after closing this."),
       ok: t("Install now"), noCancel: true, run: () => installSignedAgainHere(id, name),
       other: { label: t("Later"), run: () => {} } });

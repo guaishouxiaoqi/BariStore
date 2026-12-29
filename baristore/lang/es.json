@@ -143,6 +143,8 @@
  "Installed {0}": "Instalada: {0}",
  "Choose a version": "Elige una versión",
  "Version": "Versión",
+ "Started": "Started",
+ "Bundle ID": "Bundle ID",
  "About": "Acerca de",
  "Install to LiveContainer": "Instalar en LiveContainer",
  "Install": "Instalar",

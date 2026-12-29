@@ -143,6 +143,8 @@
  "Installed {0}": "{0} yüklü",
  "Choose a version": "Bir sürüm seçin",
  "Version": "Sürüm",
+ "Started": "Started",
+ "Bundle ID": "Bundle ID",
  "About": "Hakkında",
  "Install to LiveContainer": "LiveContainer'a yükle",
  "Install": "Yükle",

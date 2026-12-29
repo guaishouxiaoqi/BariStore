@@ -270,6 +270,31 @@ class Root(Obj):
         self.completion = completion          # recorded, never called: no completion is passed (1.6.25)
 
 
+class Popover(Obj):
+    def __init__(self):
+        super().__init__(source_view=None, source_rect=None)
+
+    def setSourceView_(self, view):
+        self.source_view = view
+
+    def setSourceRect_(self, rect):
+        self.source_rect = rect
+
+
+class ActivitySheet(Obj):
+    """A UIActivityViewController made by alloc/initWithActivityItems: (1.6.37)."""
+
+    def __init__(self, runtime):
+        super().__init__(runtime=runtime, items=None, popover=Popover())
+
+    def initWithActivityItems_applicationActivities_(self, items, activities):
+        self.items, self.activities = items, activities
+        return self
+
+    def popoverPresentationController(self):
+        return self.popover
+
+
 class Window(Obj):
     def __init__(self, root):
         super().__init__(root=root, ended=0)
@@ -301,7 +326,10 @@ class FakeRuntime:
             "WKWebView": Obj(alloc=lambda: OwnWebView(self)),
             "UIViewController": Obj(alloc=lambda: Controller(self)),
             "UIColor": Obj(clearColor=lambda: Text("clear"), systemGroupedBackgroundColor=lambda: Text("grouped")),
-            "NSURL": Obj(URLWithString_=lambda text: Obj(text=text.value)),
+            "NSURL": Obj(URLWithString_=lambda text: Obj(text=text.value),
+                         fileURLWithPath_=lambda text: Obj(text=text.value, path=text.value)),
+            "NSArray": Obj(arrayWithObject_=lambda o: [o]),
+            "UIActivityViewController": Obj(alloc=lambda: ActivitySheet(self)),
             "NSURLRequest": Obj(requestWithURL_=lambda url: Obj(url=url)),
 
             "UIApplication": Obj(sharedApplication=lambda: self.app),
@@ -778,6 +806,26 @@ class OwnViewTest(unittest.TestCase):
         self.assertIsNone(self.rt.root.completion)
         self.assertTrue(self.b.show())                          # an icon tap afterwards loads by address, as before
         self.assertEqual((wv.loads, wv.loaded), (2, URL))
+
+    def test_share_file_presents_the_system_sheet_with_no_completion(self):
+        # 1.6.37: Share presents a UIActivityViewController for the kept file
+        # URL over the topmost controller, completion nil (never a block).
+        self.assertTrue(self.b.present(URL, "w1", "dark"))
+        self.rt.root.presented = None
+        self.assertTrue(self.b.share_file("/tmp/signed.ipa"))
+        sheet = self.b._sheet
+        self.assertIsInstance(sheet, ActivitySheet)
+        self.assertEqual(sheet.items[0].path, "/tmp/signed.ipa")
+        self.assertIsNone(sheet.activities)
+        self.assertIs(sheet.popover.source_view, self.rt.root)
+        self.assertIs(self.rt.root.presented, sheet)
+        self.assertIsNone(self.rt.root.completion)
+
+    def test_share_file_without_a_runtime_or_a_window_shows_nothing(self):
+        self.assertFalse(Bridge(None).share_file("/tmp/signed.ipa"))
+        self.rt.app.scenes = []
+        self.assertFalse(self.b.share_file("/tmp/signed.ipa"))
+        self.assertIsNone(self.rt.root.presented)
     def test_the_window_of_the_command_the_only_one_or_the_one_in_front(self):
         self.assertTrue(self.b.present(URL, "w2", "system"))
         self.assertIs(self.rt.app.scenes[1].delegate().window().root.presented, self.own())

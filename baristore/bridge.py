@@ -83,6 +83,14 @@ _id, _sel, _bool, _long, _ulong = (ctypes.c_void_p, ctypes.c_void_p, ctypes.c_bo
                                     ctypes.c_ulong)
 _imp = ctypes.CFUNCTYPE(None, _id, _id, _id, _id)      # scene:openURLContexts: (self, _cmd, scene, contexts)
 _webimp = ctypes.CFUNCTYPE(None, _id, _id, _id)  # webViewWebContentProcessDidTerminate: (self, _cmd, webView)
+
+
+class _Rect(ctypes.Structure):
+    """A CGRect by value (the popover's source rect on iPad): four doubles."""
+
+    _fields_ = [("x", ctypes.c_double), ("y", ctypes.c_double),
+                ("w", ctypes.c_double), ("h", ctypes.c_double)]
+
 # The callbacks made, for good: a call may be running on the main thread as one is put back. Kept on ctypes, which
 # outlives an update's restart (launcher.py lets BariStore's own modules go).
 _kept = vars(ctypes).setdefault("_baristore_imps", [])
@@ -426,6 +434,70 @@ class Bridge:
         (`own`: BariStore's own), and whether the edges are its own swipe."""
         mine = self.own is not None
         return {"on": self.on, "own": mine, "edges": self.on and (mine or all(v.edge_off for v in self.views))}
+
+    def share_file(self, path):
+        """Present the system share sheet for one file (1.6.37: the signing
+        page's Share, LCSign's way). Returns True only when the sheet was
+        presented; the user choosing a destination or cancelling is the
+        system's own business and changes nothing here. No completion block
+        is handed to UIKit (the 1.6.22-1.6.24 crash): nil, as in `_present`."""
+        if self.rt is None:
+            return False
+        with self.lock:
+            try:
+                return bool(self.rt.main(lambda: self._share(path)))
+            except Exception as e:
+                log("bridge: share sheet failed: %r" % e)
+                return False
+
+    def _share(self, path):
+        """On the main thread: a UIActivityViewController for `path` over the
+        topmost controller of this window. Raises Missing when there is
+        nowhere to present from."""
+        rt = self.rt
+
+        def identifier(scene):
+            return rt.text(rt.send(rt.send(scene, "session"), "persistentIdentifier"))
+
+        app = rt.send(rt.cls("UIApplication"), "sharedApplication")
+        scenes = rt.items(rt.send(app, "connectedScenes"))
+        want = self.own.window if self.own is not None else context()
+        scene = next((c for c in scenes if want and identifier(c) == want), None)
+        if scene is None:
+            scene = scenes[0] if len(scenes) == 1 else next(
+                (c for c in scenes if rt.send(c, "activationState", restype=_long) == 0), None)
+        if scene is None:
+            raise Missing("no window")
+        host = rt.send(scene, "delegate")
+        top = rt.send(host, "window") if rt.responds(host, "window") else None
+        root = rt.send(top, "rootViewController") if top else None
+        if not root:
+            raise Missing("no root view controller")
+        presenter = root
+        while rt.responds(presenter, "presentedViewController"):
+            nxt = rt.send(presenter, "presentedViewController")
+            if not nxt:
+                break
+            presenter = nxt
+        url = rt.send(rt.cls("NSURL"), "fileURLWithPath:", rt.string(path), argtypes=[_id])
+        items = rt.send(rt.cls("NSArray"), "arrayWithObject:", url, argtypes=[_id])
+        sheet = rt.send(rt.send(rt.cls("UIActivityViewController"), "alloc"),
+                        "initWithActivityItems:applicationActivities:", items, None,
+                        argtypes=[_id, _id])
+        if not sheet:
+            raise Missing("no share sheet made")
+        self._sheet = sheet      # kept until the next share or stop: the presenter holds it too
+        if rt.responds(sheet, "popoverPresentationController"):
+            pop = rt.send(sheet, "popoverPresentationController")
+            if pop and rt.responds(pop, "setSourceView:"):
+                rt.send(pop, "setSourceView:", presenter, restype=None, argtypes=[_id])
+                if rt.responds(presenter, "view"):
+                    view = rt.send(presenter, "view")
+                    if view and rt.responds(pop, "setSourceRect:"):
+                        rt.send(pop, "setSourceRect:", _Rect(0, 0, 1, 1), restype=None, argtypes=[_Rect])
+        rt.send(presenter, "presentViewController:animated:completion:", sheet, True, None,
+                restype=None, argtypes=[_id, _bool, _id])
+        return True
 
     def _bar(self):
         """Whether a-Shell's navigator bar is hidden on every web view held (BariStore's own has none)."""

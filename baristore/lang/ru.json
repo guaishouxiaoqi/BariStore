@@ -143,6 +143,8 @@
  "Installed {0}": "Установлена {0}",
  "Choose a version": "Выберите версию",
  "Version": "Версия",
+ "Started": "Started",
+ "Bundle ID": "Bundle ID",
  "About": "О программе",
  "Install to LiveContainer": "Установить в LiveContainer",
  "Install": "Установить",

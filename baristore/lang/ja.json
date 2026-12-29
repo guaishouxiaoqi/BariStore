@@ -143,6 +143,8 @@
  "Installed {0}": "インストール済み：{0}",
  "Choose a version": "バージョンを選択",
  "Version": "バージョン",
+ "Started": "Started",
+ "Bundle ID": "Bundle ID",
  "About": "情報",
  "Install to LiveContainer": "LiveContainerにインストール",
  "Install": "インストール",

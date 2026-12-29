@@ -143,6 +143,8 @@
  "Installed {0}": "已安装 {0}",
  "Choose a version": "选择版本",
  "Version": "版本",
+ "Started": "开始时间",
+ "Bundle ID": "标识",
  "About": "关于",
  "Install to LiveContainer": "安装到 LiveContainer",
  "Install": "安装",
