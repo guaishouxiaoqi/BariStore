@@ -7,23 +7,46 @@
   --acc: #15337F; --btn: #15337F; --btn-hi: #1F45A6; --soft: #E7ECF8; --good: #1F9D55; --warn: #C97A06; --bad: #E0392F;
   --bar: #FFFFFF; --hud: #FFFFFF; --side: #F7F7FA; --dim: rgba(10,14,28,.32);
   --float: 0 8px 28px rgba(16,24,48,.14), 0 1px 3px rgba(16,24,48,.08), 0 0 0 .5px rgba(16,24,48,.06);
+  /* Translucent glass tokens used only on the floating tab capsule and Projects floating header controls (1.6.50). */
+  --glass-bg: rgba(255,255,255,.58); --glass-rim: rgba(255,255,255,.78);
+  --glass-shadow: inset 0 1px 0 rgba(255,255,255,.92), inset 0 -1px 0 rgba(16,24,48,.06), 0 10px 28px rgba(16,24,48,.14), 0 1px 4px rgba(16,24,48,.08);
+  --glass-lens: rgba(21,51,127,.12); --glass-lens-rim: rgba(255,255,255,.65);
+  --glass-lens-shadow: inset 0 1px 0 rgba(255,255,255,.72);
+  --glass-solo-on: rgba(21,51,127,.14);
+  --glass-veil: rgba(242,242,247,.84);
   --spring: cubic-bezier(.2,.9,.25,1.1); --bounce: cubic-bezier(.34,1.56,.64,1); --ease: cubic-bezier(.32,.72,0,1);
+  /* Bottom offset for the floating tab bar: clears the iPhone Home Indicator (~13pt top) while staying compact when inset is 0. */
+  --tab-bottom: max(20px, calc(env(safe-area-inset-bottom) - 10px));
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
   --bg: #0C0C10; --card: #1B1B20; --text: #F4F4F7; --muted: #9A9AA3; --line: #2E2E35; --chip: #26262C; --track: #39393F;
   --acc: #97AFFF; --btn: #3456D4; --btn-hi: #4166E4; --soft: #1D2649; --warn: #F0A43A; --bad: #FF6159; --good: #3BCB79;
   --bar: #1F1F25; --hud: #222228; --side: #141418; --dim: rgba(0,0,0,.56);
+  --glass-bg: rgba(34,34,40,.54); --glass-rim: rgba(255,255,255,.18);
+  --glass-shadow: inset 0 1px 0 rgba(255,255,255,.24), inset 0 -1px 0 rgba(255,255,255,.05), 0 10px 32px rgba(0,0,0,.52), 0 1px 4px rgba(0,0,0,.35);
+  --glass-lens: rgba(255,255,255,.13); --glass-lens-rim: rgba(255,255,255,.14);
+  --glass-lens-shadow: inset 0 1px 0 rgba(255,255,255,.18);
+  --glass-solo-on: rgba(151,175,255,.22);
+  --glass-veil: rgba(12,12,16,.78);
   --float: 0 8px 30px rgba(0,0,0,.6), 0 0 0 .5px rgba(255,255,255,.09); color-scheme: dark; } }
 :root[data-theme="dark"] {
   --bg: #0C0C10; --card: #1B1B20; --text: #F4F4F7; --muted: #9A9AA3; --line: #2E2E35; --chip: #26262C; --track: #39393F;
   --acc: #97AFFF; --btn: #3456D4; --btn-hi: #4166E4; --soft: #1D2649; --warn: #F0A43A; --bad: #FF6159; --good: #3BCB79;
   --bar: #1F1F25; --hud: #222228; --side: #141418; --dim: rgba(0,0,0,.56);
+  --glass-bg: rgba(34,34,40,.54); --glass-rim: rgba(255,255,255,.18);
+  --glass-shadow: inset 0 1px 0 rgba(255,255,255,.24), inset 0 -1px 0 rgba(255,255,255,.05), 0 10px 32px rgba(0,0,0,.52), 0 1px 4px rgba(0,0,0,.35);
+  --glass-lens: rgba(255,255,255,.13); --glass-lens-rim: rgba(255,255,255,.14);
+  --glass-lens-shadow: inset 0 1px 0 rgba(255,255,255,.18);
+  --glass-solo-on: rgba(151,175,255,.22);
+  --glass-veil: rgba(12,12,16,.78);
   --float: 0 8px 30px rgba(0,0,0,.6), 0 0 0 .5px rgba(255,255,255,.09); color-scheme: dark; }
 /* Options › Appearance › Black background: dark mode on pure black (OLED). */
 @media (prefers-color-scheme: dark) { :root[data-oled]:not([data-theme="light"]) {
-  --bg: #000; --card: #121215; --chip: #1E1E22; --line: #26262B; --bar: #18181C; --hud: #1A1A1E; --side: #08080A; } }
-:root[data-theme="dark"][data-oled] { --bg: #000; --card: #121215; --chip: #1E1E22; --line: #26262B; --bar: #18181C; --hud: #1A1A1E; --side: #08080A; }
+  --bg: #000; --card: #121215; --chip: #1E1E22; --line: #26262B; --bar: #18181C; --hud: #1A1A1E; --side: #08080A;
+  --glass-bg: rgba(28,28,32,.52); --glass-rim: rgba(255,255,255,.2); --glass-solo-on: rgba(151,175,255,.24); --glass-veil: rgba(0,0,0,.76); } }
+:root[data-theme="dark"][data-oled] { --bg: #000; --card: #121215; --chip: #1E1E22; --line: #26262B; --bar: #18181C; --hud: #1A1A1E; --side: #08080A;
+  --glass-bg: rgba(28,28,32,.52); --glass-rim: rgba(255,255,255,.2); --glass-solo-on: rgba(151,175,255,.24); --glass-veil: rgba(0,0,0,.76); }
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html { -webkit-text-size-adjust: 100%; touch-action: manipulation; }
@@ -69,7 +92,7 @@ body.closed #app, body.closed #exit { visibility: hidden; }
 .pg > .sc { position: absolute; inset: 0; overflow-x: hidden; overflow-y: auto; -webkit-overflow-scrolling: touch; touch-action: pan-y;
   overscroll-behavior-y: contain; }
 body.locked .pg > .sc { overflow: hidden; }
-.pg > .sc > .pc { max-width: 1000px; margin: 0 auto; padding-bottom: calc(max(8px, calc(env(safe-area-inset-bottom) - 34px)) + 88px); }
+.pg > .sc > .pc { max-width: 1000px; margin: 0 auto; padding-bottom: calc(var(--tab-bottom) + 88px); }
 .pg.deep > .sc > .pc { padding-bottom: calc(28px + env(safe-area-inset-bottom)); }
 /* Setup's pages are as wide as its steps (owner, 1.4.0-alpha.2: on an iPad some were wider): a step's 560 px
    less its 22 px sides is a page's 548 less its 16 px ones. */

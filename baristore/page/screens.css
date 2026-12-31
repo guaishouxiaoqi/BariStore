@@ -228,24 +228,39 @@ select:focus, select:focus-visible { outline: none; }
 .codebox .code { font: 700 44px/1.1 ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: .14em; color: var(--acc); margin-top: 4px; direction: ltr; }
 
 /* ---------------------------------------------------------------- the tab bar, floating; an iPad's sidebar */
-#tabs { position: fixed; z-index: 20; left: 0; right: 0; margin: 0 auto; bottom: max(8px, calc(env(safe-area-inset-bottom) - 34px));
-  width: min(360px, calc(100% - 28px)); height: 62px; padding: 5px; border-radius: 999px; display: flex; background: var(--bar);
-  box-shadow: var(--float); touch-action: none; user-select: none; -webkit-user-select: none; }
+#tabs { position: fixed; z-index: 20; left: 0; right: 0; margin: 0 auto; bottom: var(--tab-bottom);
+  width: min(368px, calc(100% - 28px)); height: 62px; padding: 0; display: flex; align-items: center; gap: 12px;
+  background: none; border: 0; box-shadow: none; pointer-events: none;
+  user-select: none; -webkit-user-select: none; }
 #tabs[hidden] { display: none; }
+#tabs .tabs-main { flex: 1; min-width: 0; height: 62px; padding: 5px; border-radius: 999px; display: flex; position: relative;
+  background: var(--glass-bg); border: 1px solid var(--glass-rim); box-shadow: var(--glass-shadow);
+  -webkit-backdrop-filter: blur(22px) saturate(180%); backdrop-filter: blur(22px) saturate(180%);
+  pointer-events: auto; touch-action: none; }
+#tabs .tab-solo { flex: none; width: 62px; height: 62px; padding: 0; border-radius: 50%; display: grid; place-items: center;
+  background: var(--glass-bg); border: 1px solid var(--glass-rim); box-shadow: var(--glass-shadow);
+  -webkit-backdrop-filter: blur(22px) saturate(180%); backdrop-filter: blur(22px) saturate(180%);
+  pointer-events: auto; touch-action: manipulation; transition: background-color .2s, border-color .2s, box-shadow .2s; }
+#tabs .tab-solo.on { background: var(--glass-solo-on); border-color: var(--glass-lens-rim);
+  box-shadow: var(--glass-shadow), 0 0 0 1.5px color-mix(in srgb, var(--acc) 55%, transparent); }
 /* A tab's home's only: it sinks away as a page slides over the home, and rises with the home (nav.js, place). */
 #tabs { transition: opacity .25s, transform .3s var(--ease); }
 body.deep #tabs { opacity: 0; transform: translateY(24px); pointer-events: none; }
 body.tabslide #tabs { transition: none; }
 body.typing #tabs { visibility: hidden; }
-#tabs button { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+#tabs .tabs-main button { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
   font-size: 10px; font-weight: 600; color: var(--muted); border-radius: 999px; position: relative; z-index: 1; transition: color .25s; }
-#tabs button span { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 4px; }
-#tabs button svg.i { width: 25px; height: 25px; stroke-width: 1.8; transition: transform .45s var(--bounce); }
-#tabs button.on { color: var(--acc); }
-#tabs button img.tabimg { width: 25px; height: 25px; border-radius: 6px; transition: transform .45s var(--bounce); }
-#tabs button.press svg.i, #tabs button.press img.tabimg { transform: scale(.82); transition-duration: .12s; }
-#tabs .lens { position: absolute; top: 5px; bottom: 5px; left: 0; width: 0; border-radius: 999px; background: var(--soft);
-  transition: transform .5s var(--spring); }
+#tabs .tabs-main button span { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 4px; }
+#tabs .tabs-main button svg.i { width: 25px; height: 25px; stroke-width: 1.8; transition: transform .45s var(--bounce); }
+#tabs .tabs-main button.on { color: var(--acc); }
+#tabs .tab-solo img.tabimg { width: 28px; height: 28px; border-radius: 7px; transition: transform .45s var(--bounce); }
+#tabs .tab-solo svg.i { width: 26px; height: 26px; stroke-width: 1.85; color: var(--text); transition: color .2s, transform .45s var(--bounce); }
+#tabs .tab-solo.on svg.i { color: var(--acc); }
+#tabs .tabs-main button.press svg.i, #tabs .tab-solo.press img.tabimg, #tabs .tab-solo.press svg.i { transform: scale(.82); transition-duration: .12s; }
+#tabs .lens { position: absolute; top: 5px; bottom: 5px; left: 0; width: 0; border-radius: 999px;
+  background: var(--glass-lens); border: .5px solid var(--glass-lens-rim); box-shadow: var(--glass-lens-shadow);
+  transition: transform .5s var(--spring), opacity .2s; }
+#tabs .lens.off { opacity: 0; pointer-events: none; }
 #tabs.dragging .lens { transition: none; }
 .badge { position: absolute; top: 3px; left: 50%; margin-left: 5px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px;
   background: var(--bad); color: #fff; font-size: 11px; font-weight: 700; display: grid; place-items: center; font-variant-numeric: tabular-nums; }
@@ -551,6 +566,22 @@ body.down #ovl { visibility: hidden; }
 /* ---------------------------------------------------------------- projects page (1.6.47) */
 .projbar { display: flex; align-items: center; justify-content: space-between; gap: 10px;
   padding: calc(10px + env(safe-area-inset-top)) 16px 8px; }
+.projbar-gap { height: calc(62px + env(safe-area-inset-top)); }
+.projbar.projbar-float { position: relative; isolation: isolate; padding: calc(10px + env(safe-area-inset-top)) 16px 12px;
+  background: transparent; pointer-events: none; }
+.projbar.projbar-float::before { content: ""; position: absolute; inset: 0 0 -10px 0; z-index: -1; pointer-events: none;
+  background: linear-gradient(to bottom, var(--glass-veil) 0%, color-mix(in srgb, var(--bg) 52%, transparent) 62%, transparent 100%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%); backdrop-filter: blur(18px) saturate(160%);
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 58%, transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 0%, #000 58%, transparent 100%); }
+.projbar.projbar-float > button { pointer-events: auto; }
+.projbar.projbar-float h1 { font-size: 22px; font-weight: 700; letter-spacing: -.02em; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.projbar.projbar-float .circ { width: 40px; height: 40px; background: var(--glass-bg);
+  border: 1px solid var(--glass-rim); box-shadow: var(--glass-shadow); color: var(--acc);
+  -webkit-backdrop-filter: blur(22px) saturate(180%); backdrop-filter: blur(22px) saturate(180%); }
+.projbar.projbar-float .proj-act { min-height: 40px; background: var(--glass-bg);
+  border: 1px solid var(--glass-rim); box-shadow: var(--glass-shadow);
+  -webkit-backdrop-filter: blur(22px) saturate(180%); backdrop-filter: blur(22px) saturate(180%); }
 .projbar h1 { margin: 0; font-size: 28px; font-weight: 800; letter-spacing: -.03em; flex: 1; text-align: center; }
 .projbar .proj-act { flex: none; min-width: 44px; min-height: 44px; padding: 0 12px; border-radius: 99px;
   background: var(--card); color: var(--acc); font-size: 15px; font-weight: 600; display: grid; place-items: center; }
@@ -608,7 +639,7 @@ body.down #ovl { visibility: hidden; }
   position: relative; }
 .projcard .projgrp-kid + .projgrp-kid::before { content: ""; position: absolute; top: 0; left: 72px; right: 0; height: .5px; background: var(--line); }
 .projcard .projgrp-kid .grow { min-width: 0; }
-.projselectbar { position: fixed; left: 16px; right: 16px; bottom: calc(74px + max(8px, calc(env(safe-area-inset-bottom) - 34px)));
+.projselectbar { position: fixed; left: 16px; right: 16px; bottom: calc(74px + var(--tab-bottom));
   z-index: 25; display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 20px;
   background: var(--hud); border: .5px solid var(--line); box-shadow: 0 12px 36px rgba(0,0,0,.22); }
 .projselectbar .grow { font-size: 14px; font-weight: 600; color: var(--text); }

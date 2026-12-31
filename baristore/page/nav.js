@@ -689,9 +689,9 @@ function lineNav(el) {
 }
 
 // ---------------------------------------------------------------- the shell
-const TAB_ICONS = { featured: "star", projects: "cube", apps: "grid" };
-/** A tab's glyph: Options' is BariStore's own logo (owner after alpha.2), in its colours whether the tab is on or not. */
-const tabIcon = (k) => TAB_ICONS[k] ? ic(TAB_ICONS[k]) : '<img class="tabimg" src="logo.png" alt="" width="25" height="25">';
+const TAB_ICONS = { featured: "star", projects: "cube", apps: "grid", options: "gear" };
+/** A tab's glyph: Options uses a crisp settings gear (1.6.50) matching the split glass button and renamed label. */
+const tabIcon = (k) => ic(TAB_ICONS[k] || "gear");
 const tabName = (k) => ({ featured: t("Featured"), projects: t("Projects"), apps: t("My Apps"), options: t("Options") })[k];
 let booted = false, chromeMade = false, selfChecked = false;
 /** A row dragged or swiped (Sources) is not drawn again under the finger: once let go, the page is. */
@@ -733,8 +733,10 @@ function makeChrome() {
   tabs.hidden = side.hidden = setup;
   if (setup) return;
   if (!chromeMade) {
-    tabs.innerHTML = '<span class="lens"></span>' + TABS.map((k) =>
-      `<button data-t="${k}" onclick="switchTab(this.dataset.t)" aria-label="${tabName(k)}">${tabIcon(k)}<span>${tabName(k)}</span></button>`).join("");
+    const mainTabs = TABS.filter((k) => k !== "options");
+    tabs.innerHTML = `<div class="tabs-main"><span class="lens"></span>${mainTabs.map((k) =>
+      `<button data-t="${k}" onclick="switchTab(this.dataset.t)" aria-label="${tabName(k)}">${tabIcon(k)}<span>${tabName(k)}</span></button>`).join("")}</div>`
+      + (TABS.includes("options") ? `<button class="tab-solo" data-t="options" onclick="switchTab('options')" aria-label="${tabName("options")}" title="${tabName("options")}">${tabIcon("options")}</button>` : "");
     side.innerHTML = `<div class="brand"><img src="logo.png" alt="">BariStore</div>
       ${TABS.map((k) => `<button class="it" data-t="${k}" onclick="switchTab(this.dataset.t)">${tabIcon(k)}<span>${tabName(k)}</span></button>`).join("")}
       <div class="ver">BariStore ${ver(S.version)}</div>`;
@@ -783,8 +785,11 @@ function fitText(el) {
 /** The lens under the tab that is on: it moves by its transform alone. */
 let lensX = null;
 function placeLens() {
-  const on = $("#tabs button.on"), lens = $("#tabs .lens");
-  if (!on || !lens || !on.offsetWidth || lensDrag?.moved) return;
+  const on = $("#tabs .tabs-main button.on"), lens = $("#tabs .lens");
+  if (!lens) return;
+  if (!on || !on.offsetWidth) { lens.classList.add("off"); return; }
+  lens.classList.remove("off");
+  if (lensDrag?.moved) return;
   const x = on.offsetLeft;
   if (x === lensX && lens.style.width === on.offsetWidth + "px") return;
   if (lensX === null) lens.style.transition = "none";
@@ -821,16 +826,23 @@ document.fonts?.ready.then(() => { placeLens(); if (S && booted) fitText(topLaye
 // measured once, when the slide starts; each frame it closes on the finger by a part of the way (by time, at any
 // frame rate): touches come unevenly, and a lens that followed each one jerked.
 let lensDrag = null, dragEndedAt = 0;
-$("#tabs").addEventListener("pointerdown", (e) => { lensDrag = { x0: e.clientX, x: e.clientX, id: e.pointerId, moved: false }; });
+$("#tabs").addEventListener("pointerdown", (e) => {
+  if (!e.target.closest(".tabs-main")) { lensDrag = null; return; }
+  lensDrag = { x0: e.clientX, x: e.clientX, id: e.pointerId, moved: false };
+});
 $("#tabs").addEventListener("pointermove", (e) => {
-  const d = lensDrag, bar = $("#tabs"), lens = bar.querySelector(".lens");
-  if (!d || e.pointerId !== d.id || !lens) return;
+  const d = lensDrag, bar = $("#tabs"), main = bar.querySelector(".tabs-main"), lens = main?.querySelector(".lens");
+  if (!d || e.pointerId !== d.id || !main || !lens) return;
   d.x = e.clientX;
   if (d.moved) { if (!d.frame) { d.at = performance.now(); d.frame = requestAnimationFrame(lensFrame); } return; }
   if (Math.abs(e.clientX - d.x0) < 8) return;
-  const r = bar.getBoundingClientRect();
-  Object.assign(d, { moved: true, left: r.left, width: r.width, w: lens.offsetWidth, pos: lensX || 0, at: performance.now(), lens, under: null,
-    tabs: [...bar.querySelectorAll("button")].map((b) => { const br = b.getBoundingClientRect(); return [b, (br.left + br.right) / 2]; }) });
+  const r = main.getBoundingClientRect();
+  const btns = [...main.querySelectorAll("button")];
+  const btnW = lens.offsetWidth || (btns[0]?.offsetWidth ?? 0);
+  if (!lens.style.width && btnW) lens.style.width = btnW + "px";
+  lens.classList.remove("off");
+  Object.assign(d, { moved: true, left: r.left, width: r.width, w: btnW, pos: lensX ?? Math.max(5, d.x0 - r.left - btnW / 2), at: performance.now(), lens, under: null,
+    tabs: btns.map((b) => { const br = b.getBoundingClientRect(); return [b, (br.left + br.right) / 2]; }) });
   bar.setPointerCapture(e.pointerId);
   bar.classList.add("dragging");
   d.frame = requestAnimationFrame(lensFrame);

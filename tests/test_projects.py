@@ -823,6 +823,225 @@ finally:
                     proc.stdin.close()
                 proc.wait(timeout=10)
 
+    def test_tab_bar_bottom_spacing_and_consistency(self):
+        with open(os.path.join(ROOT, "baristore", "page", "base.css"), encoding="utf-8") as f:
+            base_css = f.read()
+        with open(os.path.join(ROOT, "baristore", "page", "screens.css"), encoding="utf-8") as f:
+            screens_css = f.read()
+        self.assertIn("--tab-bottom: max(20px, calc(env(safe-area-inset-bottom) - 10px));", base_css)
+        self.assertIn("padding-bottom: calc(var(--tab-bottom) + 88px);", base_css)
+        self.assertIn("bottom: var(--tab-bottom);", screens_css)
+        self.assertIn("bottom: calc(74px + var(--tab-bottom));", screens_css)
+        self.assertIn("--glass-bg:", base_css)
+        self.assertIn("--glass-solo-on:", base_css)
+        self.assertIn("-webkit-backdrop-filter: blur(22px) saturate(180%);", screens_css)
+        self.assertIn(".projbar.projbar-float::before", screens_css)
+        self.assertIn("#tabs .tabs-main", screens_css)
+        self.assertIn("#tabs .tab-solo", screens_css)
+        # Signing page footer remains independent
+        self.assertIn("padding: calc(6px + env(safe-area-inset-top)) 16px calc(10px + env(safe-area-inset-bottom));", screens_css)
+        self.assertIn(".pg:has(> .sc > .pc > .signpage) > .sc > .pc { height: 100%; padding-bottom: 0; }", screens_css)
+        with open(os.path.join(ROOT, "baristore", "lang", "zh.json"), encoding="utf-8") as f:
+            zh = json.load(f)
+        self.assertEqual(zh["My Apps"], "应用")
+        self.assertEqual(zh["Options"], "设置")
+        self.assertEqual(zh["Install options"], "安装选项")
+
+        chrome = shutil.which("chromium") or "/usr/bin/chromium"
+        if not os.path.isfile(chrome):
+            self.skipTest("chromium not installed")
+        try:
+            from playwright.sync_api import sync_playwright
+        except ImportError:
+            self.skipTest("playwright not installed")
+
+        server_code = r"""
+import json, os, sys
+from baristore import app as app_mod, web
+home = os.environ["BARISTORE_HOME"]
+os.makedirs(home, exist_ok=True)
+with open(os.path.join(home, "settings.json"), "w", encoding="utf-8") as f:
+    json.dump({"setup_done": True, "language": "zh", "theme": "dark", "oled": False}, f)
+a = app_mod.App(reading=True)
+key = "tabgap0123456789"
+w = web.Web(a, 0, key, on_quit=lambda: None)
+w.start()
+port = w.server.server_address[1]
+w.port = port
+print(f"http://127.0.0.1:{port}/{key}", flush=True)
+try:
+    sys.stdin.readline()
+finally:
+    w.stop()
+"""
+        with tempfile.TemporaryDirectory(prefix="bs_tabgap_") as td:
+            env = os.environ.copy()
+            env["BARISTORE_HOME"] = td
+            env["PYTHONPATH"] = ROOT + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
+            proc = subprocess.Popen(
+                [sys.executable, "-c", server_code],
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                text=True, env=env, cwd=ROOT,
+            )
+            try:
+                base = proc.stdout.readline().strip()
+                with sync_playwright() as p:
+                    browser = p.chromium.launch(headless=True, executable_path=chrome, args=["--no-sandbox"])
+                    try:
+                        ctx = browser.new_context(viewport={"width": 430, "height": 932})
+                        page = ctx.new_page()
+                        page_errors, console_errors, bad_responses = [], [], []
+                        page.on("pageerror", lambda e: page_errors.append(str(e)))
+                        page.on("console", lambda m: console_errors.append(m.text) if m.type == "error" else None)
+                        page.on("response", lambda r: bad_responses.append(f"{r.status} {r.url}") if r.status >= 400 else None)
+                        page.goto(base + "/", wait_until="networkidle", timeout=15000)
+                        page.wait_for_timeout(300)
+
+                        res = page.evaluate("""async () => {
+                            poll = () => {};
+                            const items = [];
+                            for (let i = 1; i <= 11; i++) {
+                                items.push({ id: `p-${i}`, path: `/tmp/p${i}.ipa`, filename: `App${i}.ipa`, name: `App ${i}`, bundle_id: `com.example.app${i}`, version: `1.0.${i}`, size: 50000000, icon_url: "", info: { extensions: [], removable: true } });
+                            }
+                            items.push({ id: "p-12", path: "/tmp/mglive.ipa", filename: "MGLive.ipa", name: "MG Live", bundle_id: "com.saicmotor.mgapp", version: "2.1.8", size: 185000000, icon_url: "", info: { extensions: [], removable: true } });
+                            S = Object.assign({}, S, {
+                                setup: Object.assign({}, S.setup, { paired: true, signed_in: true, wifi: true, loopback: true, enterprise: [{ serial: "ENT1", name: "Enterprise", team: "ENT", expires: "2027-01-01" }] }),
+                                settings: Object.assign({}, S.settings, { setup_done: true, language: "zh", theme: "dark", oled: true }),
+                                projects: items,
+                                project_downloads: [],
+                            });
+                            await useLanguage("zh");
+                            // 0px safe-area-inset-bottom (default in headless Chromium)
+                            const tabsEl = document.getElementById("tabs");
+                            const bottom0 = getComputedStyle(tabsEl).bottom;
+                            // Simulate iPhone 15 Pro Max 34px safe-area-inset-bottom
+                            document.documentElement.style.setProperty("--tab-bottom", "max(20px, calc(34px - 10px))");
+                            void document.body.offsetWidth;
+                            const bottom34 = getComputedStyle(tabsEl).bottom;
+                            const rects = {};
+                            for (const tname of ["featured", "projects", "apps", "options"]) {
+                                tab = tname;
+                                render();
+                                const r = tabsEl.getBoundingClientRect();
+                                rects[tname] = { top: Math.round(r.top), bottom: Math.round(r.bottom), height: Math.round(r.height), left: Math.round(r.left), width: Math.round(r.width) };
+                            }
+                            tab = "projects";
+                            render();
+                            const sc = document.querySelector(".pg:not([hidden]) > .sc");
+                            const pc = sc.querySelector(".pc");
+                            const padBottom = getComputedStyle(pc).paddingBottom;
+                            sc.scrollTop = sc.scrollHeight;
+                            const rows = sc.querySelectorAll(".projrow");
+                            const lastRow = rows[rows.length - 1];
+                            const lastRect = lastRow.getBoundingClientRect();
+                            const tabsRect = tabsEl.getBoundingClientRect();
+                            // Check nothing solid covers beneath #tabs except page background
+                            const tabsParentId = tabsEl.parentElement.id;
+                            const belowTabsBg = getComputedStyle(document.elementFromPoint(215, 926)).backgroundColor;
+                            const mainEl = tabsEl.querySelector(".tabs-main");
+                            const soloEl = tabsEl.querySelector(".tab-solo");
+                            const mainBtns = Array.from(mainEl.querySelectorAll("button")).map(b => ({ tab: b.dataset.t, text: b.textContent.trim() }));
+                            const mainRect = mainEl.getBoundingClientRect();
+                            const soloRect = soloEl.getBoundingClientRect();
+                            const soloGap = Math.round(soloRect.left - mainRect.right);
+                            const soloAlignedBottom = Math.round(soloRect.bottom) === Math.round(mainRect.bottom);
+                            const soloHasGearSvg = !!soloEl.querySelector("svg.i");
+                            const soloAria = soloEl.getAttribute("aria-label");
+                            const mainBackdrop = getComputedStyle(mainEl).backdropFilter || getComputedStyle(mainEl).webkitBackdropFilter || "";
+                            const soloBackdrop = getComputedStyle(soloEl).backdropFilter || getComputedStyle(soloEl).webkitBackdropFilter || "";
+                            // Switching to options hides left lens and lights solo button
+                            tab = "options";
+                            render();
+                            const optLensOff = tabsEl.querySelector(".lens").classList.contains("off");
+                            const optSoloOn = soloEl.classList.contains("on");
+                            const optTitle = document.querySelector(".pg:not([hidden]) .large h1")?.textContent.trim() || "";
+                            tab = "apps";
+                            render();
+                            const appsTitle = document.querySelector(".pg:not([hidden]) .large h1")?.textContent.trim() || "";
+                            // Floating Projects header pinned inside .pbar across scroll positions + glass filter active
+                            tab = "projects";
+                            render();
+                            const barEl = document.querySelector(".pg:not([hidden]) > .pbar .projbar.projbar-float");
+                            const circs = barEl ? barEl.querySelectorAll(".circ") : [];
+                            const sc2 = document.querySelector(".pg:not([hidden]) > .sc");
+                            sc2.scrollTop = 0;
+                            const barTop0 = barEl ? Math.round(barEl.getBoundingClientRect().top) : -1;
+                            sc2.scrollTop = 320;
+                            const barTopMid = barEl ? Math.round(barEl.getBoundingClientRect().top) : -1;
+                            const moreBtnRect = circs[0].getBoundingClientRect();
+                            openProjMoreMenu(circs[0]);
+                            const moreMenuRect = document.querySelector("#ovl .proj-menu").getBoundingClientRect();
+                            closeMenu();
+                            const addBtnRect = circs[1].getBoundingClientRect();
+                            openProjAddMenu(circs[1]);
+                            const addMenuRect = document.querySelector("#ovl .proj-menu").getBoundingClientRect();
+                            closeMenu();
+                            const btnBackdrop = getComputedStyle(circs[0]).backdropFilter || getComputedStyle(circs[0]).webkitBackdropFilter || "";
+                            const tabsBg = getComputedStyle(tabsEl).backgroundColor;
+                            return {
+                                bottom0, bottom34, rects, padBottom,
+                                lastBottom: Math.round(lastRect.bottom),
+                                tabsTop: Math.round(tabsRect.top),
+                                tabsBottomEdge: Math.round(window.innerHeight - tabsRect.bottom),
+                                tabsParentId, belowTabsBg, tabsBg,
+                                mainBtns, soloGap, soloAlignedBottom, soloHasGearSvg, soloAria,
+                                mainBackdrop, soloBackdrop, optLensOff, optSoloOn, optTitle, appsTitle,
+                                barTop0, barTopMid,
+                                moreMenuGap: Math.round(moreMenuRect.top - moreBtnRect.bottom),
+                                addMenuGap: Math.round(addMenuRect.top - addBtnRect.bottom),
+                                btnBackdrop,
+                                inPbar: !!(barEl && barEl.closest(".pbar")),
+                                notInSc: !!(barEl && !barEl.closest(".sc")),
+                            };
+                        }""")
+                        self.assertEqual(res["bottom0"], "20px")
+                        self.assertEqual(res["bottom34"], "24px")
+                        self.assertEqual(res["tabsBottomEdge"], 24)
+                        self.assertEqual(res["padBottom"], "112px")
+                        self.assertEqual(res["tabsParentId"], "app")
+                        self.assertEqual(res["tabsBg"], "rgba(0, 0, 0, 0)")
+                        self.assertEqual(res["mainBtns"], [
+                            {"tab": "featured", "text": "精选"},
+                            {"tab": "projects", "text": "项目"},
+                            {"tab": "apps", "text": "应用"},
+                        ])
+                        self.assertEqual(res["soloGap"], 12)
+                        self.assertTrue(res["soloAlignedBottom"])
+                        self.assertTrue(res["soloHasGearSvg"])
+                        self.assertEqual(res["soloAria"], "设置")
+                        self.assertTrue(res["optLensOff"])
+                        self.assertTrue(res["optSoloOn"])
+                        self.assertEqual(res["optTitle"], "设置")
+                        self.assertEqual(res["appsTitle"], "应用")
+                        self.assertTrue(res["inPbar"])
+                        self.assertTrue(res["notInSc"])
+                        self.assertEqual(res["barTop0"], res["barTopMid"])
+                        self.assertEqual(res["moreMenuGap"], 8)
+                        self.assertEqual(res["addMenuGap"], 8)
+                        self.assertIn("blur(", res["mainBackdrop"])
+                        self.assertIn("blur(", res["soloBackdrop"])
+                        self.assertIn("blur(", res["btnBackdrop"])
+                        # Identical tab bar geometry across all 4 tabs
+                        first = res["rects"]["featured"]
+                        for tname in ("projects", "apps", "options"):
+                            self.assertEqual(res["rects"][tname], first, f"tab {tname} drifted: {res['rects']}")
+                        # Last item scrolled cleanly above the raised floating tab bar
+                        self.assertLessEqual(res["lastBottom"], res["tabsTop"], f"last row overlapped tabs: {res}")
+                        self.assertEqual(page_errors, [], f"page errors: {page_errors}")
+                        self.assertEqual(console_errors, [], f"console errors: {console_errors}")
+                        self.assertEqual(bad_responses, [], f"bad HTTP responses: {bad_responses}")
+                    finally:
+                        browser.close()
+            finally:
+                if proc.stdin:
+                    try:
+                        proc.stdin.write("\n")
+                        proc.stdin.flush()
+                    except OSError:
+                        pass
+                    proc.stdin.close()
+                proc.wait(timeout=10)
+
 
 if __name__ == "__main__":
     unittest.main()

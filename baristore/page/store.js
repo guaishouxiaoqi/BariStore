@@ -911,13 +911,13 @@ VIEWS.home_projects = (p) => {
   const total = all.length;
   const selCount = (p.selected || []).length;
   const allSelected = total > 0 && selCount === total;
-  const top = p.selecting
-    ? `<div class="projbar"><button class="proj-act" onclick="exitProjSelect()">${t("Cancel")}</button><h1>${esc(t("{0} selected", selCount))}</h1>
+  barHtml = p.selecting
+    ? `<div class="projbar projbar-float"><button class="proj-act" onclick="exitProjSelect()">${t("Cancel")}</button><h1>${esc(t("{0} selected", selCount))}</h1>
        <button class="proj-act" onclick="toggleProjSelectAll()">${allSelected ? t("Deselect all") : t("Select all")}</button></div>`
     : p.reordering
-    ? `<div class="projbar"><button class="proj-act" onclick="exitProjReorder(false)">${t("Cancel")}</button><h1>${t("Reorder")}</h1>
+    ? `<div class="projbar projbar-float"><button class="proj-act" onclick="exitProjReorder(false)">${t("Cancel")}</button><h1>${t("Reorder")}</h1>
        <button class="proj-act" onclick="exitProjReorder(true)">${t("Done")}</button></div>`
-    : `<div class="projbar"><button class="circ" aria-label="${t("More")}" onclick="openProjMoreMenu(this)">${ic("dots")}</button>
+    : `<div class="projbar projbar-float"><button class="circ" aria-label="${t("More")}" onclick="openProjMoreMenu(this)">${ic("dots")}</button>
        <h1>${t("Projects")}</h1>
        <button class="circ" aria-label="${t("Add IPA")}" onclick="openProjAddMenu(this)">${ic("plus")}</button></div>`;
   const search = total || p.q ? `<div class="projsearch">${ic("search")}<input id="projq" type="search" autocomplete="off" spellcheck="false"
@@ -939,7 +939,7 @@ VIEWS.home_projects = (p) => {
   }
   const selectBar = p.selecting ? `<div class="projselectbar"><div class="grow">${esc(t("{0} selected", selCount))}</div>
     <button class="btn bad" ${selCount ? "" : "disabled"} onclick="confirmDeleteSelectedProjects()">${t("Delete")}</button></div>` : "";
-  return top + search + dlBlock + body + selectBar;
+  return `<div class="projbar-gap"></div>` + search + dlBlock + body + selectBar;
 };
 VIEWS.addipa = (p) => VIEWS.home_projects(p);
 function openProjAddMenu(anchor) {
