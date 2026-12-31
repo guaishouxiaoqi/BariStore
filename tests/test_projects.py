@@ -9,8 +9,10 @@ Chinese log mappings in dialogs.js."""
 import json
 import os
 import plistlib
+import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -450,5 +452,187 @@ run();
         self.assertEqual(out["failCalls"], [])
 
 
+class FrontendRenderRegressionTests(unittest.TestCase):
+    """Guard against syntax/parse errors (like 1.6.47's dialogs.js missing `)`)
+    and runtime blank/black-screen regressions across baristore/page/*.js."""
+
+    def test_every_page_js_file_parses_individually(self):
+        js_files = sorted(f for f in os.listdir(PAGE) if f.endswith(".js"))
+        self.assertGreaterEqual(len(js_files), 11)
+        for name in js_files:
+            path = os.path.join(PAGE, name)
+            r = subprocess.run(["node", "--check", path], capture_output=True, text=True, timeout=15)
+            self.assertEqual(r.returncode, 0, f"node --check failed for {name}:\n{r.stderr}")
+
+    def test_index_html_scripts_compile_together_and_are_served(self):
+        html = read_page("index.html")
+        scripts = re.findall(r'<script[^>]*\ssrc="page/([^"]+\.js)"', html)
+        self.assertGreaterEqual(len(scripts), 11)
+        for name in scripts:
+            self.assertIn(name, web.PAGE_FILES, f"{name} missing from web.PAGE_FILES")
+            self.assertTrue(os.path.isfile(os.path.join(PAGE, name)), f"{name} missing on disk")
+        check_js = r"""
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+const pageDir = process.argv[1];
+const scripts = JSON.parse(process.argv[2]);
+const combined = scripts.map(f => `\n// === ${f} ===\n` + fs.readFileSync(path.join(pageDir, f), 'utf8')).join('\n');
+new vm.Script(combined, { filename: 'baristore_page_bundle.js' });
+console.log('OK:' + scripts.length);
+"""
+        r = subprocess.run(["node", "-e", check_js, PAGE, json.dumps(scripts)],
+                           capture_output=True, text=True, timeout=15)
+        self.assertEqual(r.returncode, 0, f"combined vm.Script failed:\n{r.stderr}")
+        self.assertEqual(r.stdout.strip(), f"OK:{len(scripts)}")
+
+    def test_real_browser_renders_key_screens_without_errors(self):
+        chrome = shutil.which("chromium") or "/usr/bin/chromium"
+        if not os.path.isfile(chrome):
+            self.skipTest("chromium not installed")
+        try:
+            from playwright.sync_api import sync_playwright
+        except ImportError:
+            self.skipTest("playwright not installed")
+
+        server_code = r"""
+import json, os, sys, threading
+from baristore import app as app_mod, state, web
+home = os.environ["BARISTORE_HOME"]
+os.makedirs(home, exist_ok=True)
+with open(os.path.join(home, "settings.json"), "w", encoding="utf-8") as f:
+    json.dump({"setup_done": True, "language": "zh", "theme": "dark", "oled": False}, f)
+a = app_mod.App(reading=True)
+key = "deadbeef01234567"
+w = web.Web(a, 0, key, on_quit=lambda: None)
+w.start()
+port = w.server.server_address[1]
+w.port = port
+print(f"http://127.0.0.1:{port}/{key}", flush=True)
+try:
+    sys.stdin.readline()
+finally:
+    w.stop()
+"""
+        with tempfile.TemporaryDirectory(prefix="bs_render_test_") as td:
+            env = os.environ.copy()
+            env["BARISTORE_HOME"] = td
+            env["PYTHONPATH"] = ROOT + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
+            proc = subprocess.Popen(
+                [sys.executable, "-c", server_code],
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                text=True, env=env, cwd=ROOT,
+            )
+            try:
+                base = proc.stdout.readline().strip()
+                self.assertTrue(base.startswith("http://127.0.0.1:"), f"bad server url: {base!r}")
+                with sync_playwright() as p:
+                    browser = p.chromium.launch(headless=True, executable_path=chrome, args=["--no-sandbox"])
+                    try:
+                        ctx = browser.new_context(viewport={"width": 430, "height": 932})
+                        page = ctx.new_page()
+                        page_errors = []
+                        console_errors = []
+                        bad_responses = []
+                        page.on("pageerror", lambda e: page_errors.append(str(e)))
+                        page.on("console", lambda m: console_errors.append(m.text) if m.type == "error" else None)
+                        page.on("response", lambda r: bad_responses.append(f"{r.status} {r.url}") if r.status >= 400 else None)
+
+                        page.goto(base + "/", wait_until="networkidle", timeout=15000)
+                        page.wait_for_timeout(400)
+
+                        # Check globals loaded (catches dialogs.js / any script parse failure)
+                        loaded = page.evaluate("""() => ({
+                            renderOverlay: typeof renderOverlay,
+                            ask: typeof ask,
+                            signingView: typeof VIEWS?.signing,
+                            projectsView: typeof VIEWS?.home_projects,
+                            addipaView: typeof VIEWS?.addipa,
+                            viewsLen: document.querySelectorAll('#views > *').length,
+                        })""")
+                        self.assertEqual(loaded["renderOverlay"], "function")
+                        self.assertEqual(loaded["ask"], "function")
+                        self.assertEqual(loaded["signingView"], "function")
+                        self.assertEqual(loaded["projectsView"], "function")
+                        self.assertEqual(loaded["addipaView"], "function")
+                        self.assertGreater(loaded["viewsLen"], 0)
+
+                        # Populate realistic state and verify key views render cleanly
+                        states = page.evaluate("""async () => {
+                            poll = () => {};
+                            S = Object.assign({}, S, {
+                                setup: Object.assign({}, S.setup, {
+                                    paired: true, signed_in: true, wifi: true, loopback: true,
+                                    enterprise: [{ serial: "ENT1", name: "Enterprise", team: "ENT", expires: "2027-01-01" }],
+                                }),
+                                settings: Object.assign({}, S.settings, { setup_done: true, language: "zh", theme: "dark", oled: false }),
+                                projects: [
+                                    { id: "project-1", path: "/tmp/a.ipa", filename: "MG_Live_5.1.ipa", name: "MG Live", bundle_id: "com.saicmotor.mgapp", version: "5.1.0", size: 185000000, icon_url: "", info: { extensions: [], removable: true } },
+                                    { id: "project-2", path: "/tmp/b.ipa", filename: "MG_Live_5.0.ipa", name: "MG Live", bundle_id: "com.saicmotor.mgapp", version: "5.0.0", size: 180000000, icon_url: "", info: { extensions: [], removable: true } },
+                                ],
+                                project_downloads: [
+                                    { id: "dl-1", url: "https://example.com/a.ipa", filename: "AppOne.ipa", status: "downloading", done: 5242880, total: 10485760, note: "" },
+                                    { id: "dl-2", url: "https://example.com/b.ipa", filename: "AppTwo.ipa", status: "paused", done: 2097152, total: 8388608, note: "restarted" },
+                                    { id: "dl-3", url: "https://example.com/c.ipa", filename: "AppThree.ipa", status: "error", done: 1048576, total: 4194304, error: "Network error" },
+                                ],
+                            });
+                            await useLanguage("zh");
+                            const out = {};
+                            tab = "projects";
+                            render();
+                            out.projectsCards = document.querySelectorAll(".projdl").length;
+                            const btns = document.querySelectorAll(".projbar .circ");
+                            openProjAddMenu(btns[1]);
+                            out.addMenuItems = Array.from(document.querySelectorAll("#ovl button")).map(b => b.textContent.trim()).filter(Boolean);
+                            closeMenu();
+                            openProjMoreMenu(btns[0]);
+                            toggleProjSortSub();
+                            out.moreMenuItems = Array.from(document.querySelectorAll("#ovl button")).map(b => b.textContent.trim()).filter(Boolean).length;
+                            closeMenu();
+                            openProjLinkModal();
+                            out.linkModalVisible = !!document.querySelector("#ovl #projlink");
+                            closeAlert();
+                            await new Promise(r => setTimeout(r, 350));
+                            signAsked = "";
+                            signAskedFor = "";
+                            push({ kind: "signing", name: "MG Live", app_name: "MG Live", bundle_id: "com.saicmotor.mgapp", icon_url: "", version: "5.1.0" });
+                            await new Promise(r => setTimeout(r, 400));
+                            S.task = {
+                                action: "sign_only", title: "Signing finished", step: "Done", progress: 100, done: true, error: null, from_signing: true, started_ms: Date.now() - 3000,
+                                signed_ipa: { name: "MG_Live_5.1.ipa", app_name: "MG Live", bundle_id: "com.saicmotor.mgapp", path: "/tmp/signed.ipa", size: 185000000 }
+                            };
+                            render();
+                            await new Promise(r => setTimeout(r, 500));
+                            out.sheetButtons = Array.from(document.querySelectorAll("#ovl .alert button")).map(b => b.textContent.trim());
+                            closeAlert();
+                            S.settings.theme = "light";
+                            applyTheme();
+                            out.lightBg = getComputedStyle(document.documentElement).backgroundColor;
+                            return out;
+                        }""")
+
+                        self.assertEqual(states["projectsCards"], 3)
+                        self.assertEqual(states["addMenuItems"], ["系统文件", "输入链接"])
+                        self.assertGreaterEqual(states["moreMenuItems"], 4)
+                        self.assertTrue(states["linkModalVisible"])
+                        self.assertEqual(states["sheetButtons"], ["立即安装", "稍后"])
+                        self.assertEqual(states["lightBg"], "rgb(242, 242, 247)")
+                        self.assertEqual(page_errors, [], f"page errors: {page_errors}")
+                        self.assertEqual(console_errors, [], f"console errors: {console_errors}")
+                        self.assertEqual(bad_responses, [], f"bad HTTP responses: {bad_responses}")
+                    finally:
+                        browser.close()
+            finally:
+                if proc.stdin:
+                    try:
+                        proc.stdin.write("\n")
+                        proc.stdin.flush()
+                    except OSError:
+                        pass
+                    proc.stdin.close()
+                proc.wait(timeout=10)
+
+
 if __name__ == "__main__":
     unittest.main()
+from baristore import web

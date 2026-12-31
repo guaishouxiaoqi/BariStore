@@ -210,7 +210,7 @@ function alertHtml(a) {
   return `<div class="alert${html ? " wide" : ""}${a.pill ? " pillbox" : ""}"><div class="tx"><h3 dir="auto">${esc(tr(a.title))}</h3>${a.message ? `<p>${esc(tr(a.message))}</p>` : ""}${html}</div>
     <div class="acts${col ? " col" : ""}${a.pill ? " pill-acts" : ""}">${col ? "" : cancel}
       ${a.picks ? "" : `<button class="main ${a.danger ? "bad" : ""}" onclick="confirmed()">${esc(tr(a.ok))}</button>`}
-      ${a.other ? `<button onclick="confirmed(true)">${esc(tr(a.other.label)}</button>` : ""}${col ? cancel : ""}</div></div>`;
+      ${a.other ? `<button onclick="confirmed(true)">${esc(tr(a.other.label))}</button>` : ""}${col ? cancel : ""}</div></div>`;
 }
 /** The question whose other ways to get the code are shown in place of the code's boxes (a new question opens on its boxes). */
 let waysOf = null;
