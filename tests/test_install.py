@@ -143,8 +143,8 @@ class Install(unittest.TestCase):
 
     def test_install_and_updater_target_stable_branch(self):
         install_url = "https://guaishouxiaoqi.github.io/BariStore/install.sh"
-        tarball_url = "https://codeload.github.com/guaishouxiaoqi/BariStore/tar.gz/refs/heads/fork1.6.3"
-        self.assertEqual(version_now(), "1.6.52")
+        tarball_url = "https://codeload.github.com/guaishouxiaoqi/BariStore/tar.gz/refs/heads/release"
+        self.assertEqual(version_now(), "1.6.53")
         for rel in ("install.sh", "docs/install.sh"):
             with open(os.path.join(ROOT, rel), encoding="utf-8") as f:
                 script = f.read()
@@ -161,7 +161,7 @@ class Install(unittest.TestCase):
         r = subprocess.run([sys.executable, "-I", "-c", program], capture_output=True, timeout=30)
         self.assertEqual(r.returncode, 0, r.stderr.decode())
         self.assertEqual(r.stdout.decode().splitlines(), [
-            "https://raw.githubusercontent.com/guaishouxiaoqi/BariStore/fork1.6.3/baristore/__init__.py",
+            "https://raw.githubusercontent.com/guaishouxiaoqi/BariStore/release/baristore/__init__.py",
             tarball_url,
         ])
 
@@ -173,7 +173,7 @@ class Install(unittest.TestCase):
             page = f.read()
         self.assertIn("https://guaishouxiaoqi.github.io/<wbr>BariStore/<wbr>install.sh", page)
         self.assertIn("https%3A%2F%2Fguaishouxiaoqi.github.io%2FBariStore%2Finstall.sh", page)
-        self.assertNotIn("raw.githubusercontent.com/guaishouxiaoqi/BariStore/fork1.6.3/install.sh", page)
+        self.assertNotIn("raw.githubusercontent.com/guaishouxiaoqi/BariStore/release/install.sh", page)
         self.assertNotIn("barismd.github.io/BariStore/install.sh", page)
 
     def test_failed_download_keeps_the_install(self):
