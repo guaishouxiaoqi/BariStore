@@ -292,7 +292,6 @@ function menuHtml(m) {
       <button class="sub" onclick="toggleProjGroup()"><span>${t("Group same app")}</span><span class="mini-sw${grouped ? " on" : ""}" aria-hidden="true"></span></button>
     </div>` : "";
     return `<div class="menu proj-menu top-start" style="left:${left}px;top:${top}px;width:${width}px">
-      <button${empty ? " disabled" : ""} onclick="projMenuPick('select')"><span>${t("Select")}</span>${ic("checkcirc")}</button>
       <button${empty ? " disabled" : ""} onclick="projMenuPick('reorder')"><span>${t("Reorder")}</span>${ic("sortud")}</button>
       <button class="expandable${m.sortOpen ? " open" : ""}" onclick="toggleProjSortSub()"><span>${t("Sort")}</span>${ic(m.sortOpen ? "down" : "right", "subchev")}</button>
       ${sub}

@@ -334,7 +334,8 @@ class ProjectsUiAndSigningTests(unittest.TestCase):
         more_start = add_end
         more_end = mine.index("if (m.items)")
         more_block = mine[more_start:more_end]
-        for label in ('t("Select")', 't("Reorder")', 't("Sort")', 't("Default")',
+        self.assertNotIn('t("Select")', more_block)
+        for label in ('t("Reorder")', 't("Sort")', 't("Default")',
                       't("Name")', 't("Group same app")', 't("Clear all projects")'):
             self.assertIn(label, more_block)
 
@@ -586,6 +587,7 @@ finally:
                             out.addMenuItems = Array.from(document.querySelectorAll("#ovl button")).map(b => b.textContent.trim()).filter(Boolean);
                             closeMenu();
                             openProjMoreMenu(btns[0]);
+                            out.moreMenuCollapsed = Array.from(document.querySelectorAll("#ovl button")).map(b => b.textContent.trim()).filter(Boolean);
                             toggleProjSortSub();
                             out.moreMenuItems = Array.from(document.querySelectorAll("#ovl button")).map(b => b.textContent.trim()).filter(Boolean).length;
                             closeMenu();
@@ -613,6 +615,7 @@ finally:
 
                         self.assertEqual(states["projectsCards"], 3)
                         self.assertEqual(states["addMenuItems"], ["系统文件", "输入链接"])
+                        self.assertEqual(states["moreMenuCollapsed"], ["调整顺序", "排序", "清空所有项目"])
                         self.assertGreaterEqual(states["moreMenuItems"], 4)
                         self.assertTrue(states["linkModalVisible"])
                         self.assertEqual(states["sheetButtons"], ["立即安装", "稍后"])
