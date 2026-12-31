@@ -11,12 +11,14 @@ import os
 import plistlib
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
 import threading
 import time
 import unittest
+import zlib
 
 from tests import helpers  # sets BARISTORE_HOME
 
@@ -31,6 +33,24 @@ def read_page(name):
         return f.read()
 
 
+def _make_test_icon_png(size=16, rgba=(0x2F, 0x7C, 0xF6, 0xFF)):
+    def chunk(tag, data):
+        return (
+            struct.pack(">I", len(data))
+            + tag
+            + data
+            + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
+        )
+    row = b"\x00" + bytes(rgba) * size
+    ihdr = struct.pack(">IIBBBBB", size, size, 8, 6, 0, 0, 0)
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", ihdr)
+        + chunk(b"IDAT", zlib.compress(row * size))
+        + chunk(b"IEND", b"")
+    )
+
+
 def make_test_ipa(path, name="Demo", bundle_id="com.example.demo", version="1.0.0"):
     plist = plistlib.dumps({
         "CFBundleName": name,
@@ -39,10 +59,12 @@ def make_test_ipa(path, name="Demo", bundle_id="com.example.demo", version="1.0.
         "CFBundleShortVersionString": version,
         "CFBundleVersion": version,
         "CFBundleExecutable": "Demo",
+        "CFBundleIconFiles": ["AppIcon60x60@2x.png"],
     })
     helpers.make_ipa(path, [
         ("Payload/Demo.app/Info.plist", plist, 0o644),
         ("Payload/Demo.app/Demo", helpers.macho(0x4000), 0o755),
+        ("Payload/Demo.app/AppIcon60x60@2x.png", _make_test_icon_png(), 0o644),
     ])
 
 
