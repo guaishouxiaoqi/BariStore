@@ -152,7 +152,6 @@
  "Later": "稍後",
  "Install now": "立即安裝",
  "Stable": "穩定版",
- "Choose an .ipa file.": "選取 .ipa 檔案。",
  "A big app takes a moment to open: iOS copies it out of Files for BariStore first.": "大型 App 需要一點時間才能打開：iOS 會先從「檔案」中將它拷貝給 BariStore。",
  "Cancel": "取消",
  "about {0} s left": "大約剩餘 {0} 秒",
@@ -1141,5 +1140,11 @@
  "This deletes every saved IPA file in Projects. Installed apps and signed packages stay untouched.": "這會刪除「項目」中儲存的所有 IPA 檔案。已安裝的 App 和已簽名套件不受影響。",
  "Try another name, Bundle ID, or version.": "試試其他名稱、Bundle ID 或版本號。",
  "{0} selected": "已選 {0} 項",
- "{0} versions": "{0} 個版本"
+ "{0} versions": "{0} 個版本",
+ "Choose one or more .ipa files.": "選擇一個或多個 .ipa 檔案。",
+ "Adding IPA ({0}/{1})": "正在加入 IPA（{0}/{1}）",
+ "Imported {0}": "已匯入 {0}",
+ "Imported {0} IPAs": "已匯入 {0} 個 IPA",
+ "Imported {0}, failed {1}: {2}": "已匯入 {0} 個，失敗 {1} 個：{2}",
+ "Failed to import {0} IPAs: {1}": "匯入失敗 {0} 個：{1}"
 }

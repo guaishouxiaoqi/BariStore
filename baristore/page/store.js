@@ -1173,65 +1173,132 @@ function checkAdded() {
   if (!task?.done || task.error || task.action !== "ipa_fetch" || !a || a.id === addedShown) return;
   addedShown = a.id;
   act("dismiss");
-  push({ kind: "local", ipa: a });
+  prependImportedProjects([a]);
+  if (tab !== "projects") tab = "projects";
+  render();
+  toast(t("Imported {0}", a.name || a.filename || "IPA"));
+  poll();
 }
-/** Files' picker. Its input stays in the page until it answers: iOS can drop a detached one, and its change
- *  event with it, while it copies a big file out of Files. The square says what is going on meanwhile. */
+function prependImportedProjects(entries) {
+  if (!S || !entries.length) return;
+  const curList = Array.isArray(S.projects) ? S.projects : [];
+  const seen = new Set(entries.map((x) => x.id).filter(Boolean));
+  S.projects = [...entries.filter((x) => x && x.id), ...curList.filter((x) => !seen.has(x.id))];
+}
+function importSummaryToast(imported, failed) {
+  if (!imported.length && !failed.length) return;
+  const brief = failed.slice(0, 2).map((f) => `${f.name}: ${tr(f.error || "Sending failed.")}`).join("; ");
+  if (failed.length && !imported.length) {
+    if (failed.length === 1) toast(tr(failed[0].error || "Sending failed."), true);
+    else toast(t("Failed to import {0} IPAs: {1}", failed.length, brief), true);
+    return;
+  }
+  if (failed.length) {
+    toast(t("Imported {0}, failed {1}: {2}", imported.length, failed.length, brief), true);
+    return;
+  }
+  if (imported.length === 1) {
+    toast(t("Imported {0}", imported[0].name || imported[0].filename || "IPA"));
+    return;
+  }
+  toast(t("Imported {0} IPAs", imported.length));
+}
+/** Files' picker. Its input stays in the page until it answers: iOS can drop a detached one, and its change event
+ *  with it, while it copies a big file out of Files. The square says what is going on meanwhile. */
 function pickIpa() {
   let input = null;
   const waiting = () => adding?.kind === "picking" && adding.input === input;
-  input = pickFile(".ipa,application/octet-stream", (file) => { if (waiting()) uploadIpa(file); }, "file");
-  input.addEventListener("change", () => { if (!input.files[0] && waiting()) { adding = null; renderOverlay(); } });
+  input = pickFile(".ipa,application/octet-stream", (files) => { if (waiting()) uploadIpas(files); }, "files", true);
+  input.addEventListener("change", () => { if ((!input.files || !input.files.length) && waiting()) { adding = null; renderOverlay(); } });
   input.addEventListener("cancel", () => { if (waiting()) { adding = null; renderOverlay(); } });
   adding = { kind: "picking", input };
   renderOverlay();
 }
-/** Sends the file to BariStore, which keeps it on disk and reads the app inside. */
+/** Sends one or more selected files sequentially to BariStore's Projects library.
+ *  Partial failures do not abort the batch. Always stays on Projects and refreshes. */
 function uploadIpa(file) {
-  if(file.size >= 512 * 1024 * 1024) return uploadParts(file);
-  const xhr = new XMLHttpRequest();
-  adding = { kind: "upload", name: file.name, size: file.size, sent: 0, reading: false, started: Date.now(), xhr };
-  renderOverlay();
-  const mine = () => adding?.xhr === xhr;
-  xhr.upload.onprogress = (e) => { if (mine()) { adding.sent = e.loaded; renderOverlay(); } };
-  xhr.upload.onload = () => { if (mine()) { adding.reading = true; renderOverlay(); } };
-  xhr.onload = () => {
-    if (!mine()) return;
+  return file ? uploadIpas([file]) : Promise.resolve({ imported: [], failed: [] });
+}
+async function uploadIpas(fileList) {
+  const files = Array.from(fileList || []).filter(Boolean);
+  if (!files.length) { adding = null; renderOverlay(); return { imported: [], failed: [] }; }
+  const batch = { canceled: false };
+  const imported = [], failed = [];
+  for (let i = 0; i < files.length; i++) {
+    if (batch.canceled) break;
+    const file = files[i];
+    const r = file.size >= 512 * 1024 * 1024
+      ? await sendOneIpaParts(file, i + 1, files.length, batch)
+      : await sendOneIpaXhr(file, i + 1, files.length, batch);
+    if (r?.canceled || batch.canceled) break;
+    if (r?.ok) imported.push(r);
+    else failed.push({ name: file.name || "IPA", error: r?.message || "Sending failed." });
+  }
+  if (adding?.batch === batch) {
     adding = null;
     renderOverlay();
-    let r = {};
-    try { r = JSON.parse(xhr.responseText); } catch (e) { r = { ok: false, message: "BariStore did not answer." }; }
-    if (!r.ok) { toast(r.message, true); return; }
-    push({ kind: "local", ipa: r });
-  };
-  xhr.onerror = () => { if (mine()) { adding = null; renderOverlay(); toast("Sending failed.", true); } };
-  xhr.open("POST", T + "/api/upload?name=" + encodeURIComponent(file.name || ""));
-  xhr.send(file);
+  }
+  if (imported.length) {
+    prependImportedProjects(imported);
+    if (tab !== "projects") tab = "projects";
+    render();
+    await poll();
+  }
+  if (!batch.canceled || imported.length) importSummaryToast(imported, batch.canceled ? [] : failed);
+  return { imported, failed, canceled: batch.canceled };
 }
-async function uploadParts(file) {
+function sendOneIpaXhr(file, batchIndex, batchTotal, batch) {
+  return new Promise((resolve) => {
+    const xhr = new XMLHttpRequest();
+    const a = adding = { kind: "upload", name: file.name, size: file.size, sent: 0, reading: false, started: Date.now(), xhr, batch, batchIndex, batchTotal };
+    renderOverlay();
+    const mine = () => adding === a && !batch.canceled;
+    xhr.upload.onprogress = (e) => { if (mine()) { a.sent = e.loaded; renderOverlay(); } };
+    xhr.upload.onload = () => { if (mine()) { a.reading = true; renderOverlay(); } };
+    xhr.onload = () => {
+      if (batch.canceled) { resolve({ ok: false, canceled: true }); return; }
+      let r = {};
+      try { r = JSON.parse(xhr.responseText); } catch (e) { r = { ok: false, message: "BariStore did not answer." }; }
+      resolve(r);
+    };
+    xhr.onerror = () => resolve(batch.canceled ? { ok: false, canceled: true } : { ok: false, message: "Sending failed." });
+    xhr.onabort = () => resolve({ ok: false, canceled: true });
+    xhr.open("POST", T + "/api/upload?name=" + encodeURIComponent(file.name || ""));
+    xhr.send(file);
+  });
+}
+async function sendOneIpaParts(file, batchIndex, batchTotal, batch) {
   const id = [...crypto.getRandomValues(new Uint8Array(16))].map(v=>v.toString(16).padStart(2,"0")).join("");
   const base = T + "/api/part?id=" + id + "&name=" + encodeURIComponent(file.name || ""), ctl = new AbortController();
-  const a = adding = {kind:"upload", name:file.name, size:file.size, sent:0, reading:false, started:Date.now(), xhr:ctl};
+  const a = adding = {kind:"upload", name:file.name, size:file.size, sent:0, reading:false, started:Date.now(), xhr:ctl, batch, batchIndex, batchTotal};
   renderOverlay();
   try {
     let r;
     while (a.sent < file.size) {
+      if (batch.canceled) return { ok: false, canceled: true };
       const end = Math.min(a.sent+16*1024*1024,file.size);
       const response = await fetch(base+"&total="+file.size+"&offset="+a.sent,
         {method:"POST",body:file.slice(a.sent,end),signal:ctl.signal});
       r = await response.json();
       if (!r.ok || (end<file.size && r.next!==end)) throw Error(r.message || t("Sending failed."));
-      if (adding!==a) throw Error();
+      if (adding!==a || batch.canceled) return { ok: false, canceled: true };
       a.sent=end; renderOverlay();
     }
     if (!r.path) throw Error(t("Sending failed."));
-    adding=null; renderOverlay(); push({kind:"local",ipa:r});
+    return r;
   } catch(e) {
     fetch(base+"&cancel=1",{method:"POST",body:""}).catch(()=>{});
-    if(adding===a){adding=null;renderOverlay();toast(e.message||t("Sending failed."),true);}
+    if (batch.canceled) return { ok: false, canceled: true };
+    return { ok: false, message: e.message || t("Sending failed.") };
   }
 }
-function cancelUpload() { const xhr = adding?.xhr; adding = null; renderOverlay(); xhr?.abort(); }
+function cancelUpload() {
+  const curAdding = adding;
+  if (curAdding?.batch) curAdding.batch.canceled = true;
+  adding = null;
+  renderOverlay();
+  curAdding?.xhr?.abort();
+}
 OPEN.local = (p) => {
   p.opts = freshOpts();
   p.info = { state: "ok", ...p.ipa.info };

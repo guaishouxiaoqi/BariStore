@@ -20,7 +20,7 @@ import unittest
 
 from tests import helpers  # sets BARISTORE_HOME
 
-from baristore import links, projects, state
+from baristore import links, projects, state, web
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PAGE = os.path.join(ROOT, "baristore", "page")
@@ -632,7 +632,197 @@ finally:
                     proc.stdin.close()
                 proc.wait(timeout=10)
 
+    def test_multi_import_stays_on_projects_and_handles_partial_failure(self):
+        store_js = read_page("store.js")
+        self.assertNotIn('push({ kind: "local", ipa: a })', store_js)
+        self.assertNotIn('push({ kind: "local", ipa: r })', store_js)
+        self.assertNotIn('push({kind:"local",ipa:r})', store_js)
+
+        for fn in sorted(os.listdir(os.path.join(ROOT, "baristore", "lang"))):
+            if not fn.endswith(".json"):
+                continue
+            with open(os.path.join(ROOT, "baristore", "lang", fn), encoding="utf-8") as f:
+                d = json.load(f)
+            for key in (
+                "Choose one or more .ipa files.",
+                "Adding IPA ({0}/{1})",
+                "Imported {0}",
+                "Imported {0} IPAs",
+                "Imported {0}, failed {1}: {2}",
+                "Failed to import {0} IPAs: {1}",
+            ):
+                self.assertIn(key, d, f"missing {key!r} in {fn}")
+
+        chrome = shutil.which("chromium") or "/usr/bin/chromium"
+        if not os.path.isfile(chrome):
+            self.skipTest("chromium not installed")
+        try:
+            from playwright.sync_api import sync_playwright
+        except ImportError:
+            self.skipTest("playwright not installed")
+
+        server_code = r"""
+import json, os, sys
+from baristore import app as app_mod, web
+home = os.environ["BARISTORE_HOME"]
+os.makedirs(home, exist_ok=True)
+with open(os.path.join(home, "settings.json"), "w", encoding="utf-8") as f:
+    json.dump({"setup_done": True, "language": "zh", "theme": "dark", "oled": False}, f)
+a = app_mod.App(reading=True)
+key = "feedface01234567"
+w = web.Web(a, 0, key, on_quit=lambda: None)
+w.start()
+port = w.server.server_address[1]
+w.port = port
+print(f"http://127.0.0.1:{port}/{key}", flush=True)
+try:
+    sys.stdin.readline()
+finally:
+    w.stop()
+"""
+        with tempfile.TemporaryDirectory(prefix="bs_multi_import_") as td:
+            ipa1 = os.path.join(td, "MultiApp-1.0.ipa")
+            ipa2 = os.path.join(td, "MultiApp-2.0.ipa")
+            bad = os.path.join(td, "Broken.ipa")
+            make_test_ipa(ipa1, name="MultiApp", bundle_id="com.example.multi", version="1.0.0")
+            make_test_ipa(ipa2, name="MultiApp", bundle_id="com.example.multi", version="2.0.0")
+            with open(bad, "wb") as f:
+                f.write(b"not a valid zip/ipa")
+
+            env = os.environ.copy()
+            env["BARISTORE_HOME"] = td
+            env["PYTHONPATH"] = ROOT + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
+            proc = subprocess.Popen(
+                [sys.executable, "-c", server_code],
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                text=True, env=env, cwd=ROOT,
+            )
+            try:
+                base = proc.stdout.readline().strip()
+                self.assertTrue(base.startswith("http://127.0.0.1:"))
+                with sync_playwright() as p:
+                    browser = p.chromium.launch(headless=True, executable_path=chrome, args=["--no-sandbox"])
+                    try:
+                        ctx = browser.new_context(viewport={"width": 430, "height": 932})
+                        page = ctx.new_page()
+                        page_errors = []
+                        console_errors = []
+                        bad_responses = []
+                        page.on("pageerror", lambda e: page_errors.append(str(e)))
+                        def _on_console(m):
+                            if m.type == "error" and "404 (Not Found)" not in m.text:
+                                console_errors.append(m.text)
+                        def _on_response(r):
+                            if r.status >= 400 and not (r.status == 404 and "/icon?u=project%3A" in r.url):
+                                bad_responses.append(f"{r.status} {r.url}")
+                        page.on("console", _on_console)
+                        page.on("response", _on_response)
+
+                        page.goto(base + "/", wait_until="networkidle", timeout=15000)
+                        page.wait_for_timeout(400)
+                        page.evaluate("""async () => {
+                            const origPoll = poll;
+                            poll = async () => {
+                                const resp = await fetch(T + "/api/state");
+                                const data = await resp.json();
+                                if (data && data.ok !== false && Array.isArray(data.projects)) {
+                                    S.projects = data.projects;
+                                    S.project_downloads = data.project_downloads || [];
+                                    render();
+                                }
+                            };
+                            void origPoll;
+                            S = Object.assign({}, S, {
+                                setup: Object.assign({}, S.setup, {
+                                    paired: true, signed_in: true, wifi: true, loopback: true,
+                                    enterprise: [{ serial: "ENT1", name: "Enterprise", team: "ENT", expires: "2027-01-01" }],
+                                }),
+                                settings: Object.assign({}, S.settings, { setup_done: true, language: "zh", theme: "dark", oled: false }),
+                            });
+                            await useLanguage("zh");
+                            tab = "projects";
+                            render();
+                        }""")
+
+                        # 1) Verify pickIpa() attaches input[type=file][multiple]
+                        with page.expect_file_chooser() as fc_info:
+                            page.evaluate("() => pickIpa()")
+                        fc = fc_info.value
+                        self.assertTrue(fc.is_multiple())
+
+                        # 2) Multi-select 2 valid versions + 1 broken file via real file chooser -> real /api/upload
+                        fc.set_files([ipa1, bad, ipa2])
+                        page.wait_for_timeout(900)
+
+                        res = page.evaluate("""() => ({
+                            curKind: cur().kind,
+                            tab,
+                            projectCount: (S.projects || []).length,
+                            versions: (S.projects || []).map(x => x.version).sort(),
+                            domRows: document.querySelectorAll(".projrow").length,
+                            toastText: document.querySelector(".toast")?.textContent?.trim() || "",
+                            addingActive: !!adding,
+                        })""")
+                        self.assertEqual(res["curKind"], "home")
+                        # (tab home pages use kind="home" and render VIEWS["home_" + tab])
+                        self.assertEqual(res["tab"], "projects")
+                        self.assertEqual(res["projectCount"], 2)
+                        self.assertEqual(res["versions"], ["1.0.0", "2.0.0"])
+                        self.assertEqual(res["domRows"], 2)
+                        self.assertFalse(res["addingActive"])
+                        self.assertIn("已导入 2 个，失败 1 个", res["toastText"])
+                        self.assertIn("Broken.ipa", res["toastText"])
+
+                        # 3) Single valid import via pickIpa() also stays on Projects
+                        ipa3 = os.path.join(td, "SoloApp-3.0.ipa")
+                        make_test_ipa(ipa3, name="SoloApp", bundle_id="com.example.solo", version="3.0.0")
+                        with page.expect_file_chooser() as fc_info2:
+                            page.evaluate("() => pickIpa()")
+                        fc_info2.value.set_files([ipa3])
+                        page.wait_for_timeout(700)
+
+                        solo = page.evaluate("""() => ({
+                            curKind: cur().kind,
+                            projectCount: (S.projects || []).length,
+                            domRows: document.querySelectorAll(".projrow").length,
+                            toastText: document.querySelector(".toast")?.textContent?.trim() || "",
+                        })""")
+                        self.assertEqual(solo["curKind"], "home")
+                        self.assertEqual(solo["projectCount"], 3)
+                        self.assertEqual(solo["domRows"], 3)
+                        self.assertIn("已导入 SoloApp", solo["toastText"])
+
+                        # 4) Legacy checkAdded() (ipa_fetch) stays on Projects instead of pushing local
+                        legacy = page.evaluate("""() => {
+                            const entry = { id: "project-deadbeef1234", path: "/tmp/l.ipa", filename: "LinkApp.ipa", name: "LinkApp", bundle_id: "com.example.link", version: "1.0.0", size: 1000, icon_url: "", info: { extensions: 0, removable: false } };
+                            S.task = { action: "ipa_fetch", done: true, error: "" };
+                            S.added = entry;
+                            checkAdded();
+                            return { curKind: cur().kind, hasLinkApp: (S.projects || []).some(x => x.id === entry.id) };
+                        }""")
+                        self.assertEqual(legacy["curKind"], "home")
+                        self.assertTrue(legacy["hasLinkApp"])
+
+                        # 5) Clicking an item manually still opens local detail page
+                        page.evaluate("() => openProject(S.projects[0].id)")
+                        page.wait_for_timeout(400)
+                        self.assertEqual(page.evaluate("() => cur().kind"), "local")
+
+                        self.assertEqual(page_errors, [], f"page errors: {page_errors}")
+                        self.assertEqual(console_errors, [], f"console errors: {console_errors}")
+                        self.assertEqual(bad_responses, [], f"bad HTTP responses: {bad_responses}")
+                    finally:
+                        browser.close()
+            finally:
+                if proc.stdin:
+                    try:
+                        proc.stdin.write("\n")
+                        proc.stdin.flush()
+                    except OSError:
+                        pass
+                    proc.stdin.close()
+                proc.wait(timeout=10)
+
 
 if __name__ == "__main__":
     unittest.main()
-from baristore import web

@@ -539,16 +539,19 @@ function saveSettings(patch) {
 }
 /** A file picker. Its input stays in the page until it answers: iOS can drop a detached one, and its change event
  *  with it, while it copies a big file out of Files. */
-function pickFile(accept, then, asText) {
+function pickFile(accept, then, asText, multiple = false) {
   document.querySelectorAll("input.picker").forEach((i) => i.remove());
   const input = document.createElement("input");
   input.type = "file"; input.className = "picker";
   if (accept) input.accept = accept;
+  if (multiple) input.multiple = true;
   document.body.appendChild(input);
   input.addEventListener("change", () => {
-    const file = input.files[0];
+    const files = Array.from(input.files || []);
     input.remove();
-    if (!file) return;
+    if (!files.length) return;
+    if (asText === "files") { then(files); return; }
+    const file = files[0];
     if (asText === "file") { then(file); return; }
     const reader = new FileReader();
     reader.onload = () => then(file.name, asText ? String(reader.result) : String(reader.result).split(",")[1] || "", file);

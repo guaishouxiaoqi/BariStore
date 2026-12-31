@@ -152,7 +152,6 @@
  "Later": "Later",
  "Install now": "Install now",
  "Stable": "Estável",
- "Choose an .ipa file.": "Escolha um arquivo .ipa.",
  "A big app takes a moment to open: iOS copies it out of Files for BariStore first.": "Um app grande demora um pouco para abrir: o iOS primeiro o copia do Arquivos para o BariStore.",
  "Cancel": "Cancelar",
  "about {0} s left": "faltam cerca de {0} s",
@@ -1208,5 +1207,11 @@
  "This deletes every saved IPA file in Projects. Installed apps and signed packages stay untouched.": "This deletes every saved IPA file in Projects. Installed apps and signed packages stay untouched.",
  "Try another name, Bundle ID, or version.": "Try another name, Bundle ID, or version.",
  "{0} selected": "{0} selected",
- "{0} versions": "{0} versions"
+ "{0} versions": "{0} versions",
+ "Choose one or more .ipa files.": "Choose one or more .ipa files.",
+ "Adding IPA ({0}/{1})": "Adding IPA ({0}/{1})",
+ "Imported {0}": "Imported {0}",
+ "Imported {0} IPAs": "Imported {0} IPAs",
+ "Imported {0}, failed {1}: {2}": "Imported {0}, failed {1}: {2}",
+ "Failed to import {0} IPAs: {1}": "Failed to import {0} IPAs: {1}"
 }

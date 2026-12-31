@@ -339,7 +339,7 @@ function settingsDrawing() {
 function addingHtml(a) {
   if (a.kind === "picking") {
     return `<div class="hud"><div class="ring" style="width:96px;height:96px"><span class="glyph">${ic("ipa")}</span></div>
-      <b>${t("Add IPA")}</b><div class="msg">${t("Choose an .ipa file.")}</div>
+      <b>${t("Add IPA")}</b><div class="msg">${t("Choose one or more .ipa files.")}</div>
       <div class="muted small" style="margin-top:6px">${t("A big app takes a moment to open: iOS copies it out of Files for BariStore first.")}</div>
       <div class="acts"><button class="btn sec" onclick="adding=null;renderOverlay()">${t("Cancel")}</button></div></div>`;
   }
@@ -348,8 +348,9 @@ function addingHtml(a) {
   const secs = (Date.now() - a.started) / 1000;
   const left = a.sent && secs > 2 ? Math.ceil((a.size - a.sent) / (a.sent / secs)) : 0;
   const eta = left > 3 ? " · " + (left < 90 ? t("about {0} s left", left) : t("about {0} min left", Math.round(left / 60))) : "";
+  const title = a.batchTotal > 1 ? esc(t("Adding IPA ({0}/{1})", a.batchIndex, a.batchTotal)) : t("Adding IPA");
   return `<div class="hud wide">${taskRing({ progress: a.reading ? null : pct }, 96, `<span class="glyph">${ic("ipa")}</span>`)}
-    <b>${t("Adding IPA")}</b><div class="msg ell" style="max-width:100%">${esc(a.name)}</div>
+    <b>${title}</b><div class="msg ell" style="max-width:100%">${esc(a.name)}</div>
     <div class="pct">${a.reading ? t("Received. Reading the app…") : a.sent ? t("{0} of {1} MB", mb(a.sent), mb(a.size)) + eta : t("Sending {0} MB to BariStore…", mb(a.size))}</div>
     <div class="acts"><button class="btn sec" onclick="cancelUpload()">${t("Cancel")}</button></div></div>`;
 }
