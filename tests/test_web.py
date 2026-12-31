@@ -695,9 +695,11 @@ class Web(unittest.TestCase):
 
     def test_not_an_ipa(self):
         before = set(os.listdir(state.path("ipas"))) if os.path.isdir(state.path("ipas")) else set()
+        proj_before = set(os.listdir(state.path("projects"))) if os.path.isdir(state.path("projects")) else set()
         r, body = self.request("POST", "/%s/api/upload" % KEY, b"not a zip" * 100)
         self.assertFalse(json.loads(body)["ok"])
-        self.assertEqual(set(os.listdir(state.path("ipas"))), before)
+        self.assertEqual(set(os.listdir(state.path("ipas"))) if os.path.isdir(state.path("ipas")) else set(), before)
+        self.assertEqual(set(os.listdir(state.path("projects"))) if os.path.isdir(state.path("projects")) else set(), proj_before)
 
     def test_one_task_at_a_time(self):
         release = threading.Event()

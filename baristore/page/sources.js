@@ -419,8 +419,8 @@ const endRowSwipe = () => {
   wrap.settled = setTimeout(() => wrap.classList.remove("settle"), 350);
   d.row.style.translate = "";
   d.row.dataset.swiped = Date.now();
-  if (d.full) { openSwipe = wrap.dataset.url; wrap.classList.add("open"); wrap.querySelector(".rowacts .del").click(); }
-  else if (-d.x > 44) { openSwipe = wrap.dataset.url; wrap.classList.add("open"); }
+  if (d.full) { openSwipe = wrap.dataset.url || wrap.dataset.projId; wrap.classList.add("open"); wrap.querySelector(".rowacts .del").click(); }
+  else if (-d.x > 44) { openSwipe = wrap.dataset.url || wrap.dataset.projId; wrap.classList.add("open"); }
   else if (wrap.classList.contains("open")) closeSwipe();
   if (heldRender) render();
 };

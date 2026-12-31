@@ -67,8 +67,7 @@ VIEWS.home_featured = () => {
   // News is here (owner, 1.4.0-alpha.2: off the tab bar), with a dot while some is not seen yet.
   const head = `<div class="large"><h1>${t("Featured")}</h1>
     <button class="circ" onclick="push({kind:'search'})" aria-label="${t("Search")}">${ic("search")}</button>
-    <button class="circ" onclick="push({kind:'news'})" aria-label="${t("News")}">${ic("news")}${unseenNews() ? '<span class="cdot"></span>' : ""}</button>
-    <button class="circ" onclick="push({kind:'addipa'})" aria-label="${t("Add IPA")}">${ic("ipa")}</button></div>`;
+    <button class="circ" onclick="push({kind:'news'})" aria-label="${t("News")}">${ic("news")}${unseenNews() ? '<span class="cdot"></span>' : ""}</button></div>`;
   if (!catalogApps().length) {
     const failed = catalogFailures || offlineNow() || C.sources.some((s) => !s.off && s.error);
     if (failed && !S.refreshing) return head + `<div class="empty" style="padding-top:18vh">${t("Could not load sources.")}
@@ -752,7 +751,7 @@ function install() {
     // 1.6.34: this stage only signs and keeps the package; installing waits for the
     // page's own Install (the sheet's "Install now" or the foot's Install).
     signLog = { since: 0, lines: [], asked: 0 };
-    signAsked = ""; signAskedFor = "";
+    signAsked = ""; signAskedFor = ""; signAutoLeft = "";
     push({ kind: "signing", name: a.name, app_name: p.opts.app_name || "", bundle_id: a.bundle_id || "",
            icon_url: a.icon_url || a.icon || "", icon: a.icon || "",
            version: p.opts.custom_version || a.versions[version]?.version || "" });
@@ -794,15 +793,368 @@ function installToLc() {
 }
 
 // ---------------------------------------------------------------- add IPA
-/** Add IPA (feature 8): a file from Files, or an address BariStore downloads (a link's `ipa` too); either way the
- *  app's page shows it, its name, icon, version and size, before anything is installed. */
-VIEWS.addipa = (p) => pageHtml(t("Add IPA"), `<div class="card ics">${navRow("pickIpa()", sq("folder", COLOURS.blue), t("Choose a file"))}</div>
-    ${lab(t("From a link"))}<div class="card addsrc"><input class="field" id="ipaurl" type="url" dir="ltr" autocapitalize="none" spellcheck="false"
-      placeholder="https://example.org/app.ipa" value="${esc(p.url || "")}" oninput="cur().url = this.value"
-      onkeydown="if(event.key==='Enter')fetchIpa(this.value)">
-      <button class="get fill" onclick="fetchIpa($('#ipaurl').value)">${t("Download")}</button></div>
-    ${foot(t("BariStore downloads it and shows the app before anything is installed."))}`);
-/** The download is a task: its square shows how far it is and has Cancel; once done, the app's page opens. */
+/** Projects page (1.6.47): standalone tab mirroring LCSign's Projects library.
+ *  Imported and downloaded IPAs stay in Documents/.baristore/projects/ with metadata,
+ *  supporting multiple versions, search, top-left menu (Select / Reorder / Sort /
+ *  Clear all), top-right + menu (System Files / Enter Link), and resumable Range downloads. */
+function projPrefs() {
+  return S?.projects_prefs || { order: [], sort: "default", group_same: false };
+}
+function projList() {
+  return Array.isArray(S?.projects) ? S.projects : [];
+}
+function projDownloads() {
+  return Array.isArray(S?.project_downloads) ? S.project_downloads : [];
+}
+function fmtBytes(n) {
+  const v = Number(n) || 0;
+  if (v <= 0) return "0 KB";
+  if (v < 1024 * 1024) return Math.max(1, Math.round(v / 1024)) + " KB";
+  return (v / (1024 * 1024)).toFixed(v < 10 * 1024 * 1024 ? 1 : 0) + " MB";
+}
+function orderedProjects(p, raw) {
+  const list = (raw || projList()).slice();
+  if (p?.reordering && Array.isArray(p.draftOrder)) {
+    const byId = new Map(list.map((x) => [x.id, x]));
+    const out = [];
+    for (const id of p.draftOrder) if (byId.has(id)) { out.push(byId.get(id)); byId.delete(id); }
+    for (const item of byId.values()) out.push(item);
+    return out;
+  }
+  if ((projPrefs().sort || "default") === "name") {
+    return list.sort((a, b) => String(a.name || "").localeCompare(String(b.name || "")) || String(b.version || "").localeCompare(String(a.version || "")));
+  }
+  return list;
+}
+function filteredProjects(p, list) {
+  const q = String(p?.q || "").trim().toLowerCase();
+  if (!q) return list;
+  return list.filter((x) => [x.name, x.bundle_id, x.version, x.filename].some((f) => String(f || "").toLowerCase().includes(q)));
+}
+function groupProjects(list) {
+  const map = new Map(), groups = [];
+  for (const item of list) {
+    const k = String(item.bundle_id || "").toLowerCase() || ("id:" + item.id);
+    if (!map.has(k)) { const g = { key: k, items: [] }; map.set(k, g); groups.push(g); }
+    map.get(k).items.push(item);
+  }
+  return groups;
+}
+function projDownloadCard(d) {
+  const got = Number(d.done ?? d.downloaded ?? 0) || 0;
+  const pct = d.total > 0 ? Math.min(100, Math.floor(got * 100 / d.total)) : 0;
+  const paused = d.status === "paused", failed = d.status === "error";
+  const right = failed ? t("Failed") : paused ? t("Paused") : pct + "%";
+  const sizeText = d.total > 0 ? `${fmtBytes(got)} / ${fmtBytes(d.total)}` : fmtBytes(got);
+  const controls = failed
+    ? `<button class="projdl-retry" data-id="${esc(d.id)}" onclick="projDownloadOp(this.dataset.id, 'resume')">${t("Try again")}</button>
+       <button class="projdl-btn cancel" aria-label="${t("Remove")}" data-id="${esc(d.id)}" onclick="projDownloadOp(this.dataset.id, 'remove')">${ic("x")}</button>`
+    : `<button class="projdl-btn pause" aria-label="${paused ? t("Resume") : t("Pause")}" data-id="${esc(d.id)}" onclick="projDownloadOp(this.dataset.id, '${paused ? "resume" : "pause"}')">${ic(paused ? "play" : "pause")}</button>
+       <button class="projdl-btn cancel" aria-label="${t("Cancel")}" data-id="${esc(d.id)}" onclick="projDownloadOp(this.dataset.id, 'cancel')">${ic("x")}</button>`;
+  return `<div class="projdl" data-dl="${esc(d.id)}">
+    <div class="projdl-top"><div class="projdl-name ell" dir="ltr">${esc(d.filename || d.url)}</div><div class="projdl-pct">${esc(right)}</div></div>
+    <div class="projdl-track${paused ? " paused" : failed ? " error" : ""}"><i style="width:${failed ? Math.max(pct, 100) : pct}%"></i></div>
+    <div class="projdl-bot"><div class="projdl-size">${esc(sizeText)}</div>${controls}</div>
+    ${d.note === "restarted" && !failed ? `<div class="projdl-note">${t("Server does not support resume; restarted from the beginning.")}</div>` : ""}
+    ${failed && d.error ? `<div class="projdl-err">${esc(tr(d.error))}</div>` : ""}
+  </div>`;
+}
+function projItemRow(item, p, opts = {}) {
+  const selected = (p.selected || []).includes(item.id);
+  const app = { name: item.name, icon_url: item.icon_url };
+  if (p.selecting) {
+    return `<div class="projcard"><button class="li projrow" onclick="toggleProjSelect('${esc(item.id)}')">
+      <span class="projchk${selected ? " on" : ""}">${ic("check")}</span>
+      ${iconHtml(app, "i44")}<div class="projmeta"><div class="projname ell" dir="auto">${esc(item.name)}</div>
+      <div class="projbid ell" dir="ltr">${esc(item.bundle_id)}</div>
+      <div class="projver ell">${ver(item.version || "—")}</div></div></button></div>`;
+  }
+  if (p.reordering) {
+    const idx = opts.idx ?? 0, count = opts.count ?? 1;
+    return `<div class="projcard" data-proj-id="${esc(item.id)}" onpointerdown="projDragStart(event, '${esc(item.id)}')">
+      <div class="li projrow">
+        <span class="grip" aria-hidden="true">${ic("grip")}</span>
+        ${iconHtml(app, "i44")}<div class="projmeta"><div class="projname ell" dir="auto">${esc(item.name)}</div>
+        <div class="projbid ell" dir="ltr">${esc(item.bundle_id)}</div>
+        <div class="projver ell">${ver(item.version || "—")}</div></div>
+        <div class="projmv">
+          <button aria-label="${t("Move up")}" ${idx <= 0 ? "disabled" : ""} onclick="event.stopPropagation();moveProjItem('${esc(item.id)}', -1)">${ic("left")}</button>
+          <button aria-label="${t("Move down")}" ${idx >= count - 1 ? "disabled" : ""} onclick="event.stopPropagation();moveProjItem('${esc(item.id)}', 1)">${ic("right")}</button>
+        </div>
+      </div></div>`;
+  }
+  return `<div class="projcard"><div class="swipe" data-proj-id="${esc(item.id)}">
+    <div class="rowacts"><button class="del" data-id="${esc(item.id)}" data-name="${esc(item.name || item.filename)}" onclick="confirmDeleteProject(this.dataset.id, this.dataset.name)">${t("Delete")}</button></div>
+    <button class="li tap projrow" data-id="${esc(item.id)}" data-name="${esc(item.name || item.filename)}" onclick="openProject(this.dataset.id)" oncontextmenu="event.preventDefault();confirmDeleteProject(this.dataset.id, this.dataset.name)">
+      ${iconHtml(app, "i44")}<div class="projmeta"><div class="projname ell" dir="auto">${esc(item.name)}</div>
+      <div class="projbid ell" dir="ltr">${esc(item.bundle_id)}</div>
+      <div class="projver ell">${ver(item.version || "—")}</div></div>${chev()}</button></div></div>`;
+}
+function projGroupCard(group, p) {
+  if (group.items.length === 1) return projItemRow(group.items[0], p);
+  const head = group.items[0], expanded = !!(p.expanded && p.expanded[group.key]);
+  const app = { name: head.name, icon_url: head.icon_url };
+  return `<div class="projcard">
+    <button class="li tap projrow" aria-expanded="${expanded}" onclick="toggleProjGroupOpen('${esc(group.key)}')">
+      ${iconHtml(app, "i44")}<div class="projmeta"><div class="projname ell" dir="auto">${esc(head.name)}</div>
+      <div class="projbid ell" dir="ltr">${esc(head.bundle_id)}</div>
+      <div class="projver ell">${ver(head.version || "—")}</div></div>
+      <span class="projbadge">${t("{0} versions", group.items.length)}</span>${ic("right", "chev turn" + (expanded ? " on" : ""))}</button>
+    ${expanded ? `<div class="projgrp-kids">${group.items.map((item) => `<button class="projgrp-kid" onclick="openProject('${esc(item.id)}')">
+      <div class="grow"><div class="b small">${ver(item.version || "—")} · ${esc(fmtBytes(item.size))}</div>
+      <div class="muted small ell" dir="ltr">${esc(item.filename)}</div></div>${chev()}</button>`).join("")}</div>` : ""}
+  </div>`;
+}
+VIEWS.home_projects = (p) => {
+  const all = orderedProjects(p), dls = projDownloads(), shown = filteredProjects(p, all);
+  const grouped = !p.selecting && !p.reordering && !!projPrefs().group_same;
+  const total = all.length;
+  const selCount = (p.selected || []).length;
+  const allSelected = total > 0 && selCount === total;
+  const top = p.selecting
+    ? `<div class="projbar"><button class="proj-act" onclick="exitProjSelect()">${t("Cancel")}</button><h1>${esc(t("{0} selected", selCount))}</h1>
+       <button class="proj-act" onclick="toggleProjSelectAll()">${allSelected ? t("Deselect all") : t("Select all")}</button></div>`
+    : p.reordering
+    ? `<div class="projbar"><button class="proj-act" onclick="exitProjReorder(false)">${t("Cancel")}</button><h1>${t("Reorder")}</h1>
+       <button class="proj-act" onclick="exitProjReorder(true)">${t("Done")}</button></div>`
+    : `<div class="projbar"><button class="circ" aria-label="${t("More")}" onclick="openProjMoreMenu(this)">${ic("dots")}</button>
+       <h1>${t("Projects")}</h1>
+       <button class="circ" aria-label="${t("Add IPA")}" onclick="openProjAddMenu(this)">${ic("plus")}</button></div>`;
+  const search = total || p.q ? `<div class="projsearch">${ic("search")}<input id="projq" type="search" autocomplete="off" spellcheck="false"
+    placeholder="${t("Search projects")}" value="${esc(p.q || "")}" oninput="setProjQuery(this.value)">
+    ${p.q ? `<button class="clearbtn" aria-label="${t("Clear")}" onclick="setProjQuery('')">${ic("x")}</button>` : ""}</div>` : "";
+  const dlBlock = dls.length ? `<div class="projdls">${dls.map(projDownloadCard).join("")}</div>` : "";
+  let body = "";
+  if (!total && !dls.length) {
+    body = `<div class="proj-empty"><div class="glyph">${ic("cube")}</div><h3>${t("No projects yet")}</h3>
+      <p>${t("Tap + to import an IPA file or download from a link.")}</p></div>`;
+  } else if (!shown.length && total) {
+    body = `<div class="proj-empty"><div class="glyph">${ic("search")}</div><h3>${t("No matching projects")}</h3>
+      <p>${t("Try another name, Bundle ID, or version.")}</p></div>`;
+  } else if (shown.length) {
+    const listHtml = grouped
+      ? groupProjects(shown).map((g) => projGroupCard(g, p)).join("")
+      : shown.map((item, idx) => projItemRow(item, p, { idx, count: shown.length })).join("");
+    body = `<div class="projlist${p.reordering ? " proj-reorder-list" : ""}">${listHtml}</div>`;
+  }
+  const selectBar = p.selecting ? `<div class="projselectbar"><div class="grow">${esc(t("{0} selected", selCount))}</div>
+    <button class="btn bad" ${selCount ? "" : "disabled"} onclick="confirmDeleteSelectedProjects()">${t("Delete")}</button></div>` : "";
+  return top + search + dlBlock + body + selectBar;
+};
+VIEWS.addipa = (p) => VIEWS.home_projects(p);
+function openProjAddMenu(anchor) {
+  haptic();
+  const r = anchor.getBoundingClientRect();
+  menu = { kind: "proj-add", id: "proj-add-" + Date.now(), rect: { left: r.left, top: r.top, width: r.width, height: r.height } };
+  renderOverlay();
+}
+function openProjMoreMenu(anchor) {
+  haptic();
+  const r = anchor.getBoundingClientRect();
+  menu = { kind: "proj-more", id: "proj-more-" + Date.now(), sortOpen: false, rect: { left: r.left, top: r.top, width: r.width, height: r.height } };
+  renderOverlay();
+}
+function projMenuPick(what) {
+  closeMenu();
+  if (what === "file") { pickIpa(); return; }
+  if (what === "link") { openProjLinkModal(); return; }
+  const p = cur();
+  if (what === "select") { p.selecting = true; p.reordering = false; p.selected = []; render(); return; }
+  if (what === "reorder") { p.reordering = true; p.selecting = false; p.draftOrder = projList().map((x) => x.id); render(); return; }
+  if (what === "clear") { confirmClearAllProjects(); return; }
+}
+function toggleProjSortSub() {
+  if (!menu || menu.kind !== "proj-more") return;
+  menu.sortOpen = !menu.sortOpen;
+  renderOverlay();
+}
+async function setProjSort(sort) {
+  closeMenu();
+  const r = await act("projects_prefs", { sort });
+  if (!r.ok) toast(r.message, true);
+}
+async function toggleProjGroup() {
+  const next = !projPrefs().group_same;
+  closeMenu();
+  const r = await act("projects_prefs", { group_same: next });
+  if (!r.ok) toast(r.message, true);
+}
+function setProjQuery(q) {
+  cur().q = q;
+  render();
+}
+function toggleProjGroupOpen(key) {
+  const p = cur();
+  p.expanded ||= {};
+  p.expanded[key] = !p.expanded[key];
+  render();
+}
+function openProject(id) {
+  const item = projList().find((x) => x.id === id);
+  if (!item) return;
+  push({ kind: "local", ipa: item });
+}
+function toggleProjSelect(id) {
+  const p = cur();
+  p.selected ||= [];
+  const i = p.selected.indexOf(id);
+  if (i >= 0) p.selected.splice(i, 1); else p.selected.push(id);
+  render();
+}
+function toggleProjSelectAll() {
+  const p = cur(), ids = projList().map((x) => x.id);
+  p.selected = (p.selected || []).length === ids.length ? [] : ids;
+  render();
+}
+function exitProjSelect() {
+  const p = cur();
+  p.selecting = false; p.selected = [];
+  render();
+}
+function moveProjItem(id, delta) {
+  const p = cur();
+  p.draftOrder ||= projList().map((x) => x.id);
+  const i = p.draftOrder.indexOf(id), j = i + delta;
+  if (i < 0 || j < 0 || j >= p.draftOrder.length) return;
+  const arr = p.draftOrder.slice();
+  [arr[i], arr[j]] = [arr[j], arr[i]];
+  p.draftOrder = arr;
+  render();
+}
+let projDrag = null;
+function projDragStart(e, id) {
+  if (e.target.closest("button")) return;
+  const p = cur();
+  if (!p?.reordering) return;
+  projDrag = { id, y: e.clientY };
+  const card = e.currentTarget;
+  card.classList.add("dragging");
+  const move = (ev) => {
+    if (!projDrag) return;
+    const els = [...document.querySelectorAll(".proj-reorder-list .projcard")];
+    const target = els.find((el) => {
+      const r = el.getBoundingClientRect();
+      return ev.clientY >= r.top && ev.clientY <= r.bottom;
+    });
+    const tid = target?.dataset.projId;
+    if (tid && tid !== projDrag.id) {
+      const arr = (p.draftOrder || projList().map((x) => x.id)).slice();
+      const a = arr.indexOf(projDrag.id), b = arr.indexOf(tid);
+      if (a >= 0 && b >= 0) {
+        arr.splice(a, 1);
+        arr.splice(b, 0, projDrag.id);
+        p.draftOrder = arr;
+        render();
+      }
+    }
+  };
+  const up = () => {
+    projDrag = null;
+    document.querySelectorAll(".proj-reorder-list .projcard.dragging").forEach((el) => el.classList.remove("dragging"));
+    window.removeEventListener("pointermove", move);
+    window.removeEventListener("pointerup", up);
+    window.removeEventListener("pointercancel", up);
+  };
+  window.addEventListener("pointermove", move);
+  window.addEventListener("pointerup", up);
+  window.addEventListener("pointercancel", up);
+}
+async function exitProjReorder(save) {
+  const p = cur(), order = p.draftOrder;
+  p.reordering = false; delete p.draftOrder;
+  if (save && Array.isArray(order)) {
+    const r = await act("projects_reorder", { order });
+    if (!r.ok) toast(r.message, true);
+  }
+  render();
+}
+function confirmDeleteProject(id, name) {
+  ask({ title: t("Delete project?"), message: t("Delete {0} and its saved IPA file from Projects? Installed apps and signed packages stay untouched.", name),
+    ok: "Delete", danger: true, run: async () => {
+      const r = await act("project_remove", { id });
+      if (!r.ok) toast(r.message, true);
+    } });
+}
+function confirmDeleteSelectedProjects() {
+  const p = cur(), ids = (p.selected || []).slice();
+  if (!ids.length) return;
+  ask({ title: t("Delete selected projects?"), message: t("Delete {0} saved IPA files from Projects? Installed apps and signed packages stay untouched.", ids.length),
+    ok: "Delete", danger: true, run: async () => {
+      const r = await act("project_remove", { ids });
+      if (!r.ok) { toast(r.message, true); return; }
+      p.selecting = false; p.selected = [];
+      render();
+    } });
+}
+function confirmClearAllProjects() {
+  ask({ title: t("Clear all projects?"), message: t("This deletes every saved IPA file in Projects. Installed apps and signed packages stay untouched."),
+    ok: "Clear all", danger: true, run: async () => {
+      const r = await act("projects_clear");
+      if (!r.ok) toast(r.message, true);
+      else { cur().selecting = false; cur().selected = []; render(); }
+    } });
+}
+function normalizeOpenLink(raw) {
+  let v = String(raw || "").trim();
+  if (!v) return "";
+  if (/^(javascript|file|data|vbscript):/i.test(v)) return "";
+  if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(v)) {
+    if (/^(\d{1,3}(\.\d{1,3}){3}|localhost|[^/\s]+\.local|\[[^\]]+\])(:\d+)?([/?#]|$)/i.test(v) || /^[^/\s]+:\d+([/?#]|$)/.test(v)) {
+      v = "http://" + v;
+    } else {
+      v = "https://" + v;
+    }
+  }
+  try {
+    const u = new URL(v);
+    if (u.protocol !== "http:" && u.protocol !== "https:") return "";
+    if (!u.hostname) return "";
+    return u.toString();
+  } catch (e) { return ""; }
+}
+function isIpaLink(url) {
+  try {
+    const u = new URL(url);
+    return /\.ipa$/i.test(u.pathname) || /\.ipa([&#]|$)/i.test(u.search);
+  } catch (e) { return false; }
+}
+function openProjLinkModal(initial = "", err = "") {
+  let url = initial;
+  ask({ title: t("Open Link"),
+    message: err || t("IPA links are downloaded and imported into Projects. Other links open in your browser."),
+    pill: true,
+    html: `<input class="field" id="projlink" type="url" dir="ltr" autocomplete="off" spellcheck="false" autocapitalize="none"
+      placeholder="https:// / http:// / 192.168.x.x" value="${esc(initial)}"
+      onkeydown="if(event.key==='Enter'){event.preventDefault();confirmed();}">`,
+    ok: "Open",
+    check: () => {
+      const normalized = normalizeOpenLink($("#projlink")?.value || "");
+      if (!normalized) {
+        toast(t("Enter a valid http://, https://, or local address."), true);
+        $("#projlink")?.focus();
+        return false;
+      }
+      url = normalized;
+      return true;
+    },
+    run: async () => {
+      if (isIpaLink(url)) { await startProjectDownload(url); }
+      else { const r = await act("open_link", { url }, false); if (!r.ok) toast(r.message, true); }
+    } });
+}
+async function startProjectDownload(url) {
+  url = (url || "").trim();
+  if (!url) return;
+  haptic();
+  const r = await act("project_download", { url });
+  if (!r.ok) toast(r.message, true);
+  poll();
+}
+async function projDownloadOp(id, op) {
+  const r = await act("project_download_control", { id, op });
+  if (!r.ok) toast(r.message, true);
+}
+/** Legacy task-based fetch kept for deep-link compatibility. */
 async function fetchIpa(url) {
   url = (url || "").trim();
   if (!url) return;
@@ -812,8 +1164,8 @@ async function fetchIpa(url) {
   poll();
 }
 function ipaFromLink(url) {
-  linkTo("featured", [{ kind: "addipa", url }]);
-  fetchIpa(url);
+  linkTo("projects", []);
+  startProjectDownload(url);
 }
 let addedShown = 0;
 function checkAdded() {
@@ -853,12 +1205,12 @@ function uploadIpa(file) {
     push({ kind: "local", ipa: r });
   };
   xhr.onerror = () => { if (mine()) { adding = null; renderOverlay(); toast("Sending failed.", true); } };
-  xhr.open("POST", T + "/api/upload");
+  xhr.open("POST", T + "/api/upload?name=" + encodeURIComponent(file.name || ""));
   xhr.send(file);
 }
 async function uploadParts(file) {
   const id = [...crypto.getRandomValues(new Uint8Array(16))].map(v=>v.toString(16).padStart(2,"0")).join("");
-  const base = T + "/api/part?id=" + id, ctl = new AbortController();
+  const base = T + "/api/part?id=" + id + "&name=" + encodeURIComponent(file.name || ""), ctl = new AbortController();
   const a = adding = {kind:"upload", name:file.name, size:file.size, sent:0, reading:false, started:Date.now(), xhr:ctl};
   renderOverlay();
   try {
@@ -906,7 +1258,7 @@ function installLocal() {
     haptic();
     taskIpa = { name: ipa.name, icon_url: ipa.icon_url, action: "install_local" };
     signLog = { since: 0, lines: [], asked: 0 };
-    signAsked = ""; signAskedFor = "";
+    signAsked = ""; signAskedFor = ""; signAutoLeft = "";
     push({ kind: "signing", name: ipa.name, app_name: p.opts.app_name || "", bundle_id: ipa.bundle_id || "",
            icon_url: ipa.icon_url || "", icon: "", version: p.opts.custom_version || ipa.version || "" });
     const r = await act("install_local", { path: ipa.path, name: ipa.name, url: ipa.url || "", signer, sign_only: true, ...signed });

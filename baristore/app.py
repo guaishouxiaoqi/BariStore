@@ -11,7 +11,7 @@ import traceback
 import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 
-from . import VERSION, ashell, enterprise, held, home, http, install, lcapps, links, plugins, state, store, switch, texts
+from . import VERSION, ashell, enterprise, held, home, http, install, lcapps, links, plugins, projects, state, store, switch, texts
 from .apple import anisette, gsa, portal as portal_mod
 from .device import jit, jsjit, services, session as session_mod
 from .install import Installed
@@ -343,6 +343,7 @@ class App:
         self.link_seq = 0
         if not reading:
             flow.adopt_lab_pairing()
+        self.project_downloads = projects.ProjectDownloads()
         self.pending_records = {}
         self.pending_ready = {}
         self.shortcut_recovery = load_shortcut_journal() if not reading else None
@@ -432,6 +433,9 @@ class App:
                     "pairing_waiting": i["pairing_waiting"], "settings": state.settings(), "installed": entries, "other_apps": other,
                     "updates": updates, "device_apps": i["device_apps"], "app_ids": i["app_ids"],
                     "lc_links": lcapps.bookmarks(), "plugins": plugins.listed(),
+                    "projects": projects.listed(),
+                    "projects_prefs": projects.prefs(),
+                    "project_downloads": self.project_downloads.snapshot(),
                     "lc_apps": lcapps.with_updates(i["lc_apps"], i["catalog"]), "scripts": jsjit.listed(),
                     "self_update": i["self_update"], "updated": i["updated"],
                     "anisette_defaults": anisette.servers(),
@@ -1930,20 +1934,19 @@ class App:
         return done + self.finish(job)
 
     def _received(self, path):
-        if os.path.dirname(os.path.abspath(path)) != os.path.abspath(state.path("ipas")):
+        parent = os.path.abspath(os.path.dirname(os.path.abspath(path)))
+        allowed = {os.path.abspath(state.path("ipas")), os.path.abspath(state.path("projects"))}
+        if parent not in allowed:
             raise TaskError("That file is not one BariStore received.")
 
     def fetch_ipa(self, url):
         """Add IPA from an address (feature 8, a link's `ipa`): downloaded
-        into ipas/ as the page's upload is, a piece at a time, Cancel heard
+        into projects/ as a retained file, a piece at a time, Cancel heard
         between pieces; then the app inside is read for its page, which shows
         it before anything is installed."""
-        from . import icons
         self.online()
         self.step("Downloading the IPA")
-        d = state.path("ipas")
-        os.makedirs(d, exist_ok=True)
-        path = os.path.join(d, "added-%s.ipa" % os.urandom(6).hex())
+        temp = projects.new_temp_path(".partial")
         show, done = self.downloading(), 0
         try:
             try:
@@ -1952,7 +1955,7 @@ class App:
                     r.close()
                     raise TaskError("It answered HTTP %d." % r.status)
                 total = r.content_length() or 0
-                with open(path, "wb", buffering=1 << 20) as f:
+                with open(temp, "wb", buffering=1 << 20) as f:
                     while True:
                         if self.cancelled.is_set():
                             r.close()
@@ -1972,20 +1975,20 @@ class App:
                 raise TaskError(store.why(e))
             if total and done != total:
                 raise TaskError("The download broke off (%d of %d MB)." % (done // 1000000, total // 1000000))
-            info = bundle.peek(path)
+            fname = projects.filename_from_headers(getattr(r, "headers", None), fallback=projects.filename_from_url(url))
+            entry = projects.adopt(temp, size=done, filename=fname, url=url, source="link")
         except BaseException:
             try:
-                os.remove(path)
+                os.remove(temp)
             except OSError:
                 pass
             raise
-        log("add ipa: %s %s from %s (%d MB)" % (info.id, info.version, url, done // 1000000))
+        log("add ipa: %s %s from %s (%d MB)" % (entry["bundle_id"], entry["version"], url, done // 1000000))
         with self.lock:
-            n = (self.i["added"] or {}).get("id", 0) + 1
-            self.i["added"] = {"id": n, "path": path, "url": url, "name": info.name, "bundle_id": info.id,
-                               "version": info.version, "size": done, "icon_url": icons.ipa_icon_url(path),
-                               "info": {"extensions": info.extensions, "removable": info.removable}}
-        return "%s %s" % (info.name, info.version)
+            n = (self.i["added"] or {}).get("seq", 0) + 1
+            added = dict(entry, seq=n)
+            self.i["added"] = added
+        return "%s %s" % (entry["name"], entry["version"])
 
     def install_local(self, path, opts, reuse, signer="", url="", review=None, sign_only=False):
         """Installs an IPA the user picked (sent by the page into ipas/), or

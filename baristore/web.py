@@ -20,7 +20,7 @@ import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import BRANCH, REPOSITORY, ashell, bridge as bridge_mod, icons, install, links, plugins, state, store, switch
+from . import BRANCH, REPOSITORY, ashell, bridge as bridge_mod, icons, install, links, plugins, projects, state, store, switch
 from .apple import anisette
 from .device import session as session_mod
 from .log import line as log
@@ -247,7 +247,7 @@ class Handler(BaseHTTPRequestHandler):
         if route.startswith("/api/upload-plugin"):
             return self._json(self._upload_plugin(urllib.parse.parse_qs(query)))
         if route.startswith("/api/upload"):
-            return self._json(self._upload())
+            return self._json(self._upload(urllib.parse.parse_qs(query)))
         if route == "/api/picture":
             # The page's smaller copy of a picture served bigger than its size (icons.keep_small).
             q = urllib.parse.parse_qs(query)
@@ -315,20 +315,19 @@ class Handler(BaseHTTPRequestHandler):
         except OSError:
             return {"ok": False, "message": "Cannot save the file (is the device full?)."}
 
-    def _upload(self):
+    def _upload(self, q=None):
         """Add IPA: the page sends the file's bytes as the request body. They
-        go straight to ~/.baristore/ipas/ (never all in memory), 4 MiB at a
-        time, then the app inside is read for the install sheet."""
+        go straight to ~/.baristore/projects/ (never all in memory), 4 MiB at a
+        time, then the app inside is validated and persisted with metadata."""
         n = int(self.headers.get("Content-Length") or 0)
         if n <= 0:
             return {"ok": False, "message": "The file is empty."}
         started = time.monotonic()
-        d = state.path("ipas")
-        os.makedirs(d, exist_ok=True)
-        path = os.path.join(d, "added-%s.ipa" % os.urandom(6).hex())
+        fname = ((q or {}).get("name") or [""])[0]
+        temp = projects.new_temp_path(".partial")
         self.connection.settimeout(BODY_WAIT)
         received, failure = 0, None
-        with open(path, "wb") as f:
+        with open(temp, "wb") as f:
             while received < n:
                 try:
                     piece = self.rfile.read(min(PIECE, n - received))
@@ -344,9 +343,12 @@ class Handler(BaseHTTPRequestHandler):
                     break
                 received += len(piece)
         if failure:
-            os.remove(path)
+            try:
+                os.remove(temp)
+            except OSError:
+                pass
             return {"ok": False, "message": failure}
-        return self._uploaded(path, n, started)
+        return self._uploaded(temp, n, started, filename=fname)
 
     def _part(self, q):
         """Bound each WebKit request. Only append at the expected 64-bit
@@ -355,9 +357,8 @@ class Handler(BaseHTTPRequestHandler):
         key = q["id"][0]
         if not re.fullmatch("[a-f0-9]{32}", key):
             raise ValueError
-        d = state.path("ipas")
-        os.makedirs(d, exist_ok=True)
-        path = os.path.join(d, "upload-" + key + ".partial")
+        d = projects.folder()
+        path = os.path.join(d, ".upload-" + key + ".partial")
         part = self._body(16 << 20)
         if part is None:
             raise ValueError
@@ -376,24 +377,24 @@ class Handler(BaseHTTPRequestHandler):
                     f.write(part)
                 if offset+len(part) < total:
                     return {"ok": True, "next": offset+len(part)}
-                target = os.path.join(d, "added-%s.ipa" % os.urandom(6).hex())
-                os.replace(path, target)
+                fname = (q.get("name") or [""])[0]
             except OSError:
                 if os.path.isfile(path):
                     os.remove(path)
                 return {"ok": False, "message": "Cannot save the file (is the device full?)."}
-        return self._uploaded(target, total, None)
+        return self._uploaded(path, total, None, filename=fname)
 
-    def _uploaded(self, path, n, started):
+    def _uploaded(self, path, n, started, filename=""):
         try:
-            info = bundle.peek(path)
+            entry = projects.adopt(path, size=n, filename=filename, source="file")
         except bundle.BundleError as e:
-            os.remove(path)
+            if os.path.exists(path):
+                os.remove(path)
             return {"ok": False, "message": str(e)}
-        log("upload: %s %s (%d MB in %.1f s)" % (info.id, info.version, n // 1000000, time.monotonic() - started if started else 0))
-        return {"ok": True, "path": path, "name": info.name, "bundle_id": info.id, "version": info.version,
-                "size": n, "icon_url": icons.ipa_icon_url(path),
-                "info": {"extensions": info.extensions, "removable": info.removable}}
+        log("upload: %s %s (%d MB in %.1f s)" % (entry["bundle_id"], entry["version"], n // 1000000, time.monotonic() - started if started else 0))
+        out = dict(entry)
+        out["ok"] = True
+        return out
 
     def _share(self, rest):
         """A share's address answered with the file, a mebibyte at a time."""
@@ -764,6 +765,48 @@ def action(app, r, web):
             return ok(app.shortcut_resume(_s(r, "task_id"), _int(r, "stage_id")))
         if name == "plugin_remove":
             return ok("Removed." if plugins.remove(_s(r, "id")) else "That plugin is already gone.")
+        if name == "project_remove":
+            if app.busy():
+                return {"ok": False, "message": BUSY}
+            raw_ids = r.get("ids")
+            if isinstance(raw_ids, list):
+                ids = [x for x in raw_ids if isinstance(x, str)]
+            else:
+                ids = [_s(r, "id")]
+            removed = projects.remove(ids)
+            return ok("Removed." if removed else "That project is already gone.")
+        if name == "projects_clear":
+            if app.busy():
+                return {"ok": False, "message": BUSY}
+            projects.clear_all()
+            return ok("Projects cleared.")
+        if name == "projects_reorder":
+            raw_order = r.get("order")
+            if not isinstance(raw_order, list):
+                raise ValueError("order must be a list")
+            prefs = projects.save_order([x for x in raw_order if isinstance(x, str)])
+            return {"ok": True, "prefs": prefs}
+        if name == "projects_prefs":
+            sort = r.get("sort") if "sort" in r else None
+            group_same = r.get("group_same") if "group_same" in r else None
+            prefs = projects.save_prefs(sort=sort, group_same=group_same)
+            return {"ok": True, "prefs": prefs}
+        if name == "project_download":
+            try:
+                url = links.ipa_url(_s(r, "url"))
+            except links.LinkError as e:
+                return {"ok": False, "message": str(e)}
+            item = app.project_downloads.start(url)
+            return {"ok": True, "download": item}
+        if name == "project_download_control":
+            did, op = _s(r, "id"), _s(r, "op")
+            if op == "pause":
+                return {"ok": app.project_downloads.pause(did)}
+            if op == "resume":
+                return {"ok": app.project_downloads.resume(did)}
+            if op in ("cancel", "remove"):
+                return {"ok": app.project_downloads.cancel(did)}
+            raise ValueError("unknown download op")
         if name == "dismiss":
             app.dismiss_task()
             return ok()
@@ -815,7 +858,7 @@ def action(app, r, web):
             return started(page_title, lambda a: a.install_local(path, opts, reuse, signer, url, sign_only=sign_only, **extra))
         if name == "ipa_fetch":
             try:
-                url = links.url(_s(r, "url"))
+                url = links.ipa_url(_s(r, "url"))
             except links.LinkError as e:
                 return {"ok": False, "message": str(e)}
             return started("Downloading the IPA", lambda a: a.fetch_ipa(url), renew=False)

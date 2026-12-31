@@ -58,6 +58,28 @@ def url(value):
     return urllib.parse.urlunsplit((u.scheme, u.netloc, u.path or "/", u.query, ""))
 
 
+def ipa_url(value):
+    """An address typed by the user in Open link / Add IPA: allows http:// and
+    https:// (including LAN addresses such as 192.168.x.x). Bare host/IP inputs
+    are normalized to http:// (IP/localhost/.local/port) or https://."""
+    value = (value or "").strip()
+    if not value or any(c.isspace() or c == "\\" for c in value):
+        raise LinkError("Enter a valid web address.")
+    if not re.match(r"^[A-Za-z][A-Za-z0-9+.-]*://", value):
+        if re.match(r"^(?:\d{1,3}(?:\.\d{1,3}){3}|localhost|[^/]+\.local|[^/:]+:\d+)(?:[:/]|$)", value, re.I):
+            value = "http://" + value
+        else:
+            value = "https://" + value
+    try:
+        u = urllib.parse.urlsplit(value)
+        port = u.port
+    except ValueError:
+        raise LinkError("Enter a valid web address.")
+    if u.scheme.lower() not in ("http", "https") or not u.hostname or u.username is not None or u.password is not None or port == 0:
+        raise LinkError("Enter a valid web address.")
+    return urllib.parse.urlunsplit((u.scheme.lower(), u.netloc, u.path or "/", u.query, ""))
+
+
 def identifier(value):
     if not ID.fullmatch(value):
         raise LinkError("This is not an app's identifier: %s." % value[:80])

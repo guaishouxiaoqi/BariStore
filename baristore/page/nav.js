@@ -4,9 +4,9 @@
  *  object ({kind, …}) and keeps its own state (what it loaded). Setup has pages of its own. News is a page of
  *  Featured. Each page is a layer of its own (`.pg`) that scrolls in its own box: the page under the one shown is
  *  there, drawn, so a swipe back shows it from its first frame, and each keeps its scroll. */
-const TABS = ["featured", "apps", "options"];
+const TABS = ["featured", "projects", "apps", "options"];
 let tab = "featured", motion = "";
-const stacks = { featured: [{ kind: "home" }], apps: [{ kind: "home" }], options: [{ kind: "home" }], setup: [{ kind: "setup" }] };
+const stacks = { featured: [{ kind: "home" }], projects: [{ kind: "home" }], apps: [{ kind: "home" }], options: [{ kind: "home" }], setup: [{ kind: "setup" }] };
 function needsSetup() { return S && (!S.setup.paired || !signers().length || !S.settings.setup_done); }
 const rootName = () => needsSetup() ? "setup" : tab;
 const stack = () => stacks[rootName()];
@@ -672,7 +672,7 @@ function pageTitle(p) {
 const TITLES = {
   modules: () => t("Modules"), module: () => t("Module settings"), repositories: () => t("Module repositories"),
   catalogue: p => p.url?t("Module repositories"):t("Community Modules"), modulesource: () => t("Module sources"),
-  search: () => t("Search"), sources: () => t("Sources"), srcimport: () => t("Import sources"), updates: () => t("Updates"), appids: () => t("App IDs"), local: () => t("Add IPA"), addipa: () => t("Add IPA"), news: () => t("News"),
+  search: () => t("Search"), sources: () => t("Sources"), srcimport: () => t("Import sources"), updates: () => t("Updates"), appids: () => t("App IDs"), local: () => t("Projects"), addipa: () => t("Projects"), news: () => t("News"),
   account: () => t("Apple ID"), pairing: () => t("Pairing"), install: () => t("Install options"), appearance: () => t("Appearance"),
   language: () => t("Language"), shortcuts: () => t("Shortcuts"), help: () => t("Help"), storage: () => t("Storage"), about: () => t("About"),
   newssources: () => t("News sources"), lcapps: () => t("In LiveContainer"), scripts: () => t("JIT scripts"), enterprises: () => t("Added certificates"), certs: () => t("Apple certificates"), anisette: () => t("Anisette server"), log: () => t("Log"), reuse: () => t("Reuse an App ID"),
@@ -689,10 +689,10 @@ function lineNav(el) {
 }
 
 // ---------------------------------------------------------------- the shell
-const TAB_ICONS = { featured: "star", apps: "grid" };
+const TAB_ICONS = { featured: "star", projects: "cube", apps: "grid" };
 /** A tab's glyph: Options' is BariStore's own logo (owner after alpha.2), in its colours whether the tab is on or not. */
 const tabIcon = (k) => TAB_ICONS[k] ? ic(TAB_ICONS[k]) : '<img class="tabimg" src="logo.png" alt="" width="25" height="25">';
-const tabName = (k) => ({ featured: t("Featured"), apps: t("My Apps"), options: t("Options") })[k];
+const tabName = (k) => ({ featured: t("Featured"), projects: t("Projects"), apps: t("My Apps"), options: t("Options") })[k];
 let booted = false, chromeMade = false, selfChecked = false;
 /** A row dragged or swiped (Sources) is not drawn again under the finger: once let go, the page is. */
 let heldRender = false, lateRender = false;

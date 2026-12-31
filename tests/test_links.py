@@ -433,14 +433,14 @@ class Opened(unittest.TestCase):
                               "size": len(data)})
             with open(added["path"], "rb") as f:
                 self.assertEqual(f.read(), data)
-            self.assertEqual(os.path.dirname(added["path"]), state.path("ipas"))
-            before = set(os.listdir(state.path("ipas")))
+            self.assertEqual(os.path.dirname(added["path"]), state.path("projects"))
+            before = set(os.listdir(state.path("projects")))
             for address, error in (("https://example.org/picture.ipa", "This file is not an IPA."),
                                    ("https://example.org/gone.ipa", "It answered HTTP 404.")):
                 with self.assertRaises(Exception) as e:
                     self.app.fetch_ipa(address)
                 self.assertEqual(str(e.exception), error)
-            self.assertEqual(set(os.listdir(state.path("ipas"))), before)       # nothing kept
+            self.assertEqual(set(os.listdir(state.path("projects"))), before)       # nothing kept
             self.assertEqual(self.app.snapshot()["added"]["id"], added["id"])
             # Cancel, heard between pieces; a download cut short.
             self.app.cancelled.set()
@@ -457,7 +457,7 @@ class Opened(unittest.TestCase):
             finally:
                 store.get = saved
             self.assertTrue(str(e.exception).startswith("The download broke off"), e.exception)
-            self.assertEqual(set(os.listdir(state.path("ipas"))), before)
+            self.assertEqual(set(os.listdir(state.path("projects"))), before)
 
     def test_only_the_newest_link_counts(self):
         self.app.read_once.clear()

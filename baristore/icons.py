@@ -247,7 +247,9 @@ def cached(url, size):
 
 
 def ipa_icon_url(path):
-    """The icon address of an app added as the IPA at `path` (in ipas/)."""
+    """The icon address of an app added as the IPA at `path` (in projects/ or ipas/)."""
+    if os.path.dirname(os.path.abspath(path)) == os.path.abspath(state.path("projects")):
+        return "project:" + os.path.basename(path)
     return "ipa:" + os.path.basename(path)
 
 
@@ -319,6 +321,14 @@ def _original(client, url):
             raise ValueError("not an IPA BariStore keeps")
         try:
             return bundle.icon(os.path.join(state.path("ipas"), name))
+        except bundle.BundleError as e:
+            raise ValueError(str(e)) from e
+    if url.startswith("project:"):
+        name = url[8:]
+        if "/" in name or "\\" in name or not name.endswith(".ipa"):
+            raise ValueError("not a project IPA BariStore keeps")
+        try:
+            return bundle.icon(os.path.join(state.path("projects"), name))
         except bundle.BundleError as e:
             raise ValueError(str(e)) from e
     if url.startswith("lc:"):

@@ -266,6 +266,40 @@ function menuItems(i) {
 }
 /** The row lifted where it was, its menu under it (above it near the bottom of the screen). */
 function menuHtml(m) {
+  if (m.kind === "proj-add") {
+    const r = m.rect, width = Math.max(190, Math.min(240, innerWidth - 24));
+    const top = Math.min(innerHeight - 140, r.top + r.height + 8);
+    const left = document.documentElement.dir === "rtl"
+      ? Math.max(12, Math.min(innerWidth - width - 12, r.left))
+      : Math.max(12, Math.min(innerWidth - width - 12, r.left + r.width - width));
+    return `<div class="menu proj-menu top-end" style="left:${left}px;top:${top}px;width:${width}px">
+      <button onclick="projMenuPick('file')"><span>${t("System Files")}</span>${ic("fileplus")}</button>
+      <button onclick="projMenuPick('link')"><span>${t("Enter Link")}</span>${ic("linkplus")}</button>
+    </div>`;
+  }
+  if (m.kind === "proj-more") {
+    const r = m.rect, width = Math.max(216, Math.min(264, innerWidth - 24));
+    const prefs = projPrefs(), sort = prefs.sort || "default", grouped = !!prefs.group_same;
+    const empty = !(S?.projects || []).length;
+    const top = Math.min(innerHeight - (m.sortOpen ? 360 : 240), r.top + r.height + 8);
+    const left = document.documentElement.dir === "rtl"
+      ? Math.max(12, Math.min(innerWidth - width - 12, r.left + r.width - width))
+      : Math.max(12, Math.min(innerWidth - width - 12, r.left));
+    const sub = m.sortOpen ? `<div class="proj-submenu">
+      <button class="sub" onclick="setProjSort('default')"><span>${t("Default")}</span>${sort === "default" ? ic("check") : '<span class="ic-sp"></span>'}</button>
+      <button class="sub" onclick="setProjSort('name')"><span>${t("Name")}</span>${sort === "name" ? ic("check") : '<span class="ic-sp"></span>'}</button>
+      <div class="subline"></div>
+      <button class="sub" onclick="toggleProjGroup()"><span>${t("Group same app")}</span><span class="mini-sw${grouped ? " on" : ""}" aria-hidden="true"></span></button>
+    </div>` : "";
+    return `<div class="menu proj-menu top-start" style="left:${left}px;top:${top}px;width:${width}px">
+      <button${empty ? " disabled" : ""} onclick="projMenuPick('select')"><span>${t("Select")}</span>${ic("checkcirc")}</button>
+      <button${empty ? " disabled" : ""} onclick="projMenuPick('reorder')"><span>${t("Reorder")}</span>${ic("sortud")}</button>
+      <button class="expandable${m.sortOpen ? " open" : ""}" onclick="toggleProjSortSub()"><span>${t("Sort")}</span>${ic(m.sortOpen ? "down" : "right", "subchev")}</button>
+      ${sub}
+      <div class="gap"></div>
+      <button class="bad"${empty ? " disabled" : ""} onclick="projMenuPick('clear')"><span>${t("Clear all projects")}</span>${ic("trash")}</button>
+    </div>`;
+  }
   if (m.items) {
     const r = m.rect, width = Math.max(180, Math.min(280, innerWidth - 24)), height = m.items.length * 54;
     let top = r.top + r.height + 8;

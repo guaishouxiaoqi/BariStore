@@ -207,10 +207,10 @@ function alertHtml(a) {
   const col = a.other || !a.only && !a.picks && [tr(a.ok), t("Cancel")].some((s) => s.length > 13);
   const cancel = a.only || a.noCancel ? "" : `<button onclick="cancelAlert()">${t("Cancel")}</button>`;
   const html = typeof a.html === "function" ? a.html() : a.html || "";
-  return `<div class="alert${html ? " wide" : ""}"><div class="tx"><h3 dir="auto">${esc(tr(a.title))}</h3>${a.message ? `<p>${esc(tr(a.message))}</p>` : ""}${html}</div>
-    <div class="acts${col ? " col" : ""}">${col ? "" : cancel}
+  return `<div class="alert${html ? " wide" : ""}${a.pill ? " pillbox" : ""}"><div class="tx"><h3 dir="auto">${esc(tr(a.title))}</h3>${a.message ? `<p>${esc(tr(a.message))}</p>` : ""}${html}</div>
+    <div class="acts${col ? " col" : ""}${a.pill ? " pill-acts" : ""}">${col ? "" : cancel}
       ${a.picks ? "" : `<button class="main ${a.danger ? "bad" : ""}" onclick="confirmed()">${esc(tr(a.ok))}</button>`}
-      ${a.other ? `<button onclick="confirmed(true)">${esc(a.other.label)}</button>` : ""}${col ? cancel : ""}</div></div>`;
+      ${a.other ? `<button onclick="confirmed(true)">${esc(tr(a.other.label)}</button>` : ""}${col ? cancel : ""}</div></div>`;
 }
 /** The question whose other ways to get the code are shown in place of the code's boxes (a new question opens on its boxes). */
 let waysOf = null;
@@ -438,6 +438,7 @@ function renderOverlay() {
     (safe || el).focus({ preventScroll: true });
   }
   if (fresh && p.key.startsWith("q")) setTimeout(() => $("#answer")?.focus(), 60);
+  if (fresh && p.key.startsWith("a:") && $("#projlink")) setTimeout(() => $("#projlink")?.focus(), 60);
   if (fresh && p.cls === "ov") el.addEventListener("click", (e) => { if (e.target === el && alertBox && !alertBox.only && p.key.startsWith("a:")) cancelAlert(); });
   if (fresh && p.cls === "ctx") el.addEventListener("click", (e) => { if (e.target === el) closeMenu(); });
 }
@@ -546,7 +547,27 @@ const SIGN_ZH_CATS = { System: "系统", Task: "任务", Injector: "注入", IPA
 const SIGN_ZH_STAGES = { CreatingStagingDirectory: "创建暂存目录", ExtractingPackage: "解压安装包",
   InspectingPackage: "检查安装包", PreflightingApplication: "预检应用", VerifyingApplication: "验证应用",
   CreatingContainer: "创建容器", InstallingApplication: "安装应用", RegisteringApplication: "登记应用",
-  PostflightingApplication: "安装后处理", Complete: "完成" };
+  GeneratingApplicationMap: "生成应用索引", PostflightingApplication: "安装后处理",
+  InstallComplete: "安装完成", Complete: "完成" };
+function signDoneDetailZh(detail) {
+  const translateTail = (raw) => {
+    let s = (raw || "").trim();
+    if (!s) return "";
+    s = s.replace("Delete its old copy.", "请删除旧副本。");
+    s = s.replace("Apple did not add Increased Memory Limit to its profile.", "Apple 未在描述文件中加入提高内存限制。");
+    s = s.replace(/First trust (.+) in Settings › General › VPN & Device Management\./,
+      (_, who) => `请先在“设置 › 通用 › VPN 与设备管理”中信任 ${who}。`);
+    return s;
+  };
+  let m;
+  if ((m = detail.match(/^(.+) is installed\.(.*)$/))) {
+    return `${m[1]} 已安装。${translateTail(m[2])}`;
+  }
+  if ((m = detail.match(/^(.+) is signed\.(.*)$/))) {
+    return `${m[1]} 已签名。${translateTail(m[2])}`;
+  }
+  return detail;
+}
 /** One logged line in Chinese (zh interface only): the fixed templates of the
  *  signing/installing flow with their dynamic values kept. Unmatched lines
  *  are returned untouched — never a guess translation. */
@@ -555,13 +576,16 @@ function signLogZh(who, what) {
   let m;
   // 1.6.39 (参照LCSign完成页句式): 短句动词开头、耗时括号收尾，如“开始签名”“签名完成 (0.8s)”“全部完成。(0.7s)”。
   if ((m = what.match(/^start (?:Signing|Installing) (.+)$/))) return `开始${/Signing/.test(what) ? "签名" : "安装"} ${m[1]}`;
-  if ((m = what.match(/^done (?:Signing|Installing) (.+): (.+) is signed\.$/))) return `全部完成。${m[2]} 已签名。`;
-  if ((m = what.match(/^done (?:Signing|Installing) (.+): (.+) is installed\.$/))) return `全部完成。${m[2]} 已安装。`;
-  if ((m = what.match(/^done (.+): (.+) is signed\.$/))) return `全部完成。${m[2]} 已签名。`;
-  if ((m = what.match(/^done (.+): (.+) is installed\.$/))) return `全部完成。${m[2]} 已安装。`;
-  if ((m = what.match(/^done (.+): (.+)$/))) return `全部完成。${m[2]}`;
+  if ((m = what.match(/^done (?:Signing|Installing) (.+): ([\s\S]+)$/))) return `全部完成。${signDoneDetailZh(m[2])}`;
+  if ((m = what.match(/^done (.+): ([\s\S]+)$/))) return `全部完成。${signDoneDetailZh(m[2])}`;
   if ((m = what.match(/^failed (.+) at "([^"]*)": ([\s\S]+)$/))) return `失败 ${m[1]}（阶段：${m[2]}）：${m[3]}`;
   if ((m = what.match(/^(.+) goes over (.+) \(([^)]*)\)$/))) return `${m[1]} 将覆盖已安装的 ${m[2]}（${m[3]}），如同更新`;
+  if ((m = what.match(/^(.+) is ([^;]+) now; ([^,]+), signed by another team, stays until it expires$/)))
+    return `${m[1]} 现已使用 ${m[2]}；由其他团队签名的 ${m[3]} 会保留至过期`;
+  if ((m = what.match(/^heartbeat unavailable: ([\s\S]+)$/))) {
+    const reason = m[1] === "the device closed the connection" ? "设备已关闭连接" : m[1];
+    return `心跳连接不可用：${reason}`;
+  }
   if (/^Connecting$/.test(what)) return "正在连接设备";
   if (/^Checking Wi-Fi and the loopback VPN$/.test(what)) return "正在检查 Wi-Fi 与本地回环 VPN";
   if (/^Checking the connection$/.test(what)) return "正在检查连接";
@@ -590,7 +614,7 @@ function signLogZh(who, what) {
     return `已发送并安装 ${m[1]} MB (${m[2]}s)`;
   if (/^sent the install request to iOS; waiting for a reply$/.test(what)) return "安装请求已发送，正在等待回复";
   if ((m = what.match(/^iOS (\w+) after ([\d.]+) s$/)))
-    return `${SIGN_ZH_STAGES[m[1]] || m[1]}（${m[1]}）完成 (${m[2]}s)`;
+    return SIGN_ZH_STAGES[m[1]] ? `${SIGN_ZH_STAGES[m[1]]} (${m[2]}s)` : `${m[1]} 完成 (${m[2]}s)`;
   if ((m = what.match(/^lost installation_proxy reply after ([\d.]+) s: ([\s\S]+)$/)))
     return `与 iOS 的安装回复连接中断 (${m[1]}s)：${m[2]}`;
   if (/^Preparing installation$/.test(what)) return "正在准备安装";
@@ -739,6 +763,7 @@ VIEWS.signing = (p) => {
   // task runs (read-only); the Close side stays disabled until the task ends.
   const fulllog = `<button class="signlogbtn" onclick="push({kind:'log'})" aria-label="${esc(t("Log"))}">${ic("term")}</button>`;
   maybeAskInstall(p, task);
+  maybeAutoLeaveSigning(p, task);
   setTimeout(() => refreshSignLog(p), 0);
   return `<div class="signpage">
     <div class="signhead">${close}<div class="signtitle ell">${esc(signTitle(task))}</div><span class="signheadsp">${fulllog}</span></div>
@@ -754,7 +779,7 @@ VIEWS.signing = (p) => {
  *  exactly its two buttons (1.6.34: no third Cancel beside Later; tapping outside is Later
  *  too). Later only closes the sheet and stays on the signed page, nothing installed;
  *  Install now runs the kept package through the same page, still without re-signing. */
-let signAsked = "", signAskedFor = "";
+let signAsked = "", signAskedFor = "", signAutoLeft = "";
 function maybeAskInstall(p, task) {
   // 1.6.37: the ask belongs to the pure signing task only. An install task
   // (from Install now / the foot's Install) never asks again, however it ends.
@@ -779,6 +804,33 @@ function maybeAskInstall(p, task) {
  *  it again. The choices under this page are untouched. */
 function leaveSigning() {
   act("dismiss", {}, false).then(() => goBack());
+}
+/** Auto-return once the actual install task completes on the signing page (1.6.47):
+ *  only `install_signed_again` with `from_signing`, done, and no error qualifies.
+ *  Sign-only completion stays for the Later / Install now sheet; failures and
+ *  cancellations stay so the user can inspect the reason and close manually. */
+function maybeAutoLeaveSigning(p, task) {
+  if (!task?.done || task.error || !task.from_signing || task.action !== "install_signed_again") return;
+  const key = `${task.action}|${task.started_ms || ""}|${task.signed_ipa?.bundle_id || ""}|${task.signed_ipa?.name || ""}`;
+  if (signAutoLeft === key) return;
+  signAutoLeft = key;
+  const appName = task.signed_ipa?.app_name || signingName(p);
+  setTimeout(() => {
+    if (cur() !== p) return;
+    if (slide && (slide.anims || touch?.mode)) {
+      setTimeout(() => { if (cur() === p) leaveSigningInstalled(p, appName); }, 250);
+      return;
+    }
+    leaveSigningInstalled(p, appName);
+  }, 0);
+}
+function leaveSigningInstalled(p, appName) {
+  act("dismiss", {}, false).then(() => {
+    if (cur() === p) {
+      goBack();
+      if (appName) toast(t("{0} is installed.", appName));
+    }
+  });
 }
 /** Install the signed IPA kept for an app again, as it was signed (1.6.30). */
 function installSignedAgain(id, name) {
