@@ -978,6 +978,34 @@ finally:
                             closeMenu();
                             const btnBackdrop = getComputedStyle(circs[0]).backdropFilter || getComputedStyle(circs[0]).webkitBackdropFilter || "";
                             const tabsBg = getComputedStyle(tabsEl).backgroundColor;
+                            // 1.6.51: exposed Select button inside unified top-right glass capsule + centered title
+                            const selBtn = barEl.querySelector(".proj-end .proj-sel");
+                            const endEl = barEl.querySelector(".proj-end");
+                            const endBackdrop = getComputedStyle(endEl).backdropFilter || getComputedStyle(endEl).webkitBackdropFilter || "";
+                            const selLabel = selBtn ? selBtn.textContent.trim() : "";
+                            const selDisabledWithItems = selBtn ? selBtn.disabled : true;
+                            const h1El = barEl.querySelector("h1");
+                            const moreR = circs[0].getBoundingClientRect();
+                            const h1R = h1El.getBoundingClientRect();
+                            const endR = endEl.getBoundingClientRect();
+                            const layout430 = {
+                                centerDelta: Math.abs((h1R.left + h1R.right) / 2 - window.innerWidth / 2),
+                                leftGap: Math.round(h1R.left - moreR.right),
+                                rightGap: Math.round(endR.left - h1R.right),
+                            };
+                            // Tap Select -> enters existing multi-select mode cleanly
+                            selBtn.click();
+                            const selBarNow = document.querySelector(".pg:not([hidden]) > .pbar .projbar.projbar-float");
+                            const selModeEntered = !!cur().selecting && !!document.querySelector(".pg:not([hidden]) .projselectbar")
+                                && (selBarNow.textContent.includes("取消") && selBarNow.textContent.includes("全选"));
+                            exitProjSelect();
+                            // Empty projects -> Select button disabled
+                            const savedProjects = S.projects;
+                            S.projects = [];
+                            render();
+                            const selDisabledEmpty = !!document.querySelector(".pg:not([hidden]) > .pbar .proj-end .proj-sel")?.disabled;
+                            S.projects = savedProjects;
+                            render();
                             return {
                                 bottom0, bottom34, rects, padBottom,
                                 lastBottom: Math.round(lastRect.bottom),
@@ -990,6 +1018,7 @@ finally:
                                 moreMenuGap: Math.round(moreMenuRect.top - moreBtnRect.bottom),
                                 addMenuGap: Math.round(addMenuRect.top - addBtnRect.bottom),
                                 btnBackdrop,
+                                endBackdrop, selLabel, selDisabledWithItems, layout430, selModeEntered, selDisabledEmpty,
                                 inPbar: !!(barEl && barEl.closest(".pbar")),
                                 notInSc: !!(barEl && !barEl.closest(".sc")),
                             };
@@ -1021,6 +1050,33 @@ finally:
                         self.assertIn("blur(", res["mainBackdrop"])
                         self.assertIn("blur(", res["soloBackdrop"])
                         self.assertIn("blur(", res["btnBackdrop"])
+                        self.assertIn("blur(", res["endBackdrop"])
+                        self.assertEqual(res["selLabel"], "选择")
+                        self.assertFalse(res["selDisabledWithItems"])
+                        self.assertTrue(res["selModeEntered"])
+                        self.assertTrue(res["selDisabledEmpty"])
+                        self.assertLessEqual(res["layout430"]["centerDelta"], 2)
+                        self.assertGreater(res["layout430"]["leftGap"], 8)
+                        self.assertGreater(res["layout430"]["rightGap"], 8)
+                        # Narrow screen 375px check: title still centered without colliding with More or Select/+ capsule
+                        page.set_viewport_size({"width": 375, "height": 812})
+                        page.wait_for_timeout(120)
+                        layout375 = page.evaluate("""() => {
+                            const bar = document.querySelector(".pg:not([hidden]) > .pbar .projbar.projbar-home");
+                            const moreR = bar.querySelector(".circ").getBoundingClientRect();
+                            const h1R = bar.querySelector("h1").getBoundingClientRect();
+                            const endR = bar.querySelector(".proj-end").getBoundingClientRect();
+                            return {
+                                centerDelta: Math.abs((h1R.left + h1R.right) / 2 - window.innerWidth / 2),
+                                leftGap: Math.round(h1R.left - moreR.right),
+                                rightGap: Math.round(endR.left - h1R.right),
+                                overflow: bar.scrollWidth > bar.clientWidth,
+                            };
+                        }""")
+                        self.assertLessEqual(layout375["centerDelta"], 2)
+                        self.assertGreater(layout375["leftGap"], 8)
+                        self.assertGreater(layout375["rightGap"], 8)
+                        self.assertFalse(layout375["overflow"])
                         # Identical tab bar geometry across all 4 tabs
                         first = res["rects"]["featured"]
                         for tname in ("projects", "apps", "options"):

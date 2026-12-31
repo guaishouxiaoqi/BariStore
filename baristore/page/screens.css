@@ -574,11 +574,24 @@ body.down #ovl { visibility: hidden; }
   -webkit-backdrop-filter: blur(18px) saturate(160%); backdrop-filter: blur(18px) saturate(160%);
   -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 58%, transparent 100%);
   mask-image: linear-gradient(to bottom, #000 0%, #000 58%, transparent 100%); }
-.projbar.projbar-float > button { pointer-events: auto; }
+.projbar.projbar-float > button, .projbar.projbar-float > .proj-end { pointer-events: auto; }
 .projbar.projbar-float h1 { font-size: 22px; font-weight: 700; letter-spacing: -.02em; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.projbar.projbar-float.projbar-home h1 { position: absolute; left: 50%; transform: translateX(-50%); max-width: calc(100% - 252px); pointer-events: none; }
 .projbar.projbar-float .circ { width: 40px; height: 40px; background: var(--glass-bg);
   border: 1px solid var(--glass-rim); box-shadow: var(--glass-shadow); color: var(--acc);
   -webkit-backdrop-filter: blur(22px) saturate(180%); backdrop-filter: blur(22px) saturate(180%); }
+.projbar.projbar-float .proj-end { display: inline-flex; align-items: center; height: 40px; border-radius: 999px;
+  background: var(--glass-bg); border: 1px solid var(--glass-rim); box-shadow: var(--glass-shadow);
+  -webkit-backdrop-filter: blur(22px) saturate(180%); backdrop-filter: blur(22px) saturate(180%); }
+.projbar.projbar-float .proj-end .proj-sel { position: relative; display: inline-flex; align-items: center; height: 100%;
+  padding-inline-start: 14px; padding-inline-end: 11px; border-start-start-radius: 999px; border-end-start-radius: 999px;
+  font-size: 14.5px; font-weight: 600; color: var(--acc); white-space: nowrap; transition: opacity .15s; }
+.projbar.projbar-float .proj-end .proj-sel::after { content: ""; position: absolute; inset-inline-end: 0; top: 50%;
+  width: .5px; height: 18px; transform: translateY(-50%); background: var(--line); }
+.projbar.projbar-float .proj-end .proj-sel:active { opacity: .55; }
+.projbar.projbar-float .proj-end .proj-sel:disabled { opacity: .4; }
+.projbar.projbar-float .proj-end .circ { width: 38px; height: 38px; background: transparent; border: 0; box-shadow: none;
+  -webkit-backdrop-filter: none; backdrop-filter: none; }
 .projbar.projbar-float .proj-act { min-height: 40px; background: var(--glass-bg);
   border: 1px solid var(--glass-rim); box-shadow: var(--glass-shadow);
   -webkit-backdrop-filter: blur(22px) saturate(180%); backdrop-filter: blur(22px) saturate(180%); }

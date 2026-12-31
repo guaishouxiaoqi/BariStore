@@ -917,9 +917,10 @@ VIEWS.home_projects = (p) => {
     : p.reordering
     ? `<div class="projbar projbar-float"><button class="proj-act" onclick="exitProjReorder(false)">${t("Cancel")}</button><h1>${t("Reorder")}</h1>
        <button class="proj-act" onclick="exitProjReorder(true)">${t("Done")}</button></div>`
-    : `<div class="projbar projbar-float"><button class="circ" aria-label="${t("More")}" onclick="openProjMoreMenu(this)">${ic("dots")}</button>
+    : `<div class="projbar projbar-float projbar-home"><button class="circ" aria-label="${t("More")}" onclick="openProjMoreMenu(this)">${ic("dots")}</button>
        <h1>${t("Projects")}</h1>
-       <button class="circ" aria-label="${t("Add IPA")}" onclick="openProjAddMenu(this)">${ic("plus")}</button></div>`;
+       <div class="proj-end"><button class="proj-sel" ${total ? "" : "disabled"} onclick="projMenuPick('select')">${t("Select")}</button>
+       <button class="circ" aria-label="${t("Add IPA")}" onclick="openProjAddMenu(this)">${ic("plus")}</button></div></div>`;
   const search = total || p.q ? `<div class="projsearch">${ic("search")}<input id="projq" type="search" autocomplete="off" spellcheck="false"
     placeholder="${t("Search projects")}" value="${esc(p.q || "")}" oninput="setProjQuery(this.value)">
     ${p.q ? `<button class="clearbtn" aria-label="${t("Clear")}" onclick="setProjQuery('')">${ic("x")}</button>` : ""}</div>` : "";
