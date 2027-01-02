@@ -1669,5 +1669,202 @@ finally:
                         pass
                 proc.wait(timeout=10)
 
+    def test_select_mode_preserves_grouping_and_tri_state(self):
+        try:
+            from playwright.sync_api import sync_playwright
+        except ImportError:
+            self.skipTest("playwright not installed")
+        chrome = shutil.which("chromium") or "/usr/bin/chromium"
+        if not os.path.exists(chrome):
+            self.skipTest("chromium not installed")
+
+        server_code = r"""
+import json, os, sys
+from baristore import app as app_mod, projects, web
+
+home = os.environ["BARISTORE_HOME"]
+os.makedirs(home, exist_ok=True)
+with open(os.path.join(home, "settings.json"), "w", encoding="utf-8") as f:
+    json.dump({"setup_done": True, "language": "zh", "theme": "dark", "oled": False}, f)
+projects.save_prefs(group_same=True)
+
+a = app_mod.App(reading=True)
+for ipa in json.loads(os.environ["TEST_IPAS"]):
+    projects.adopt(ipa["path"], filename=ipa["filename"], source="file")
+
+key = "selgrp0123456789"
+w = web.Web(a, 0, key, on_quit=lambda: None)
+w.start()
+w.port = w.server.server_address[1]
+print(f"http://127.0.0.1:{w.port}/{key}", flush=True)
+sys.stdin.readline()
+w.stop()
+"""
+        with tempfile.TemporaryDirectory() as td:
+            ipas = []
+            specs = [
+                ("Facet_0.4.12.ipa", "Facet", "com.huami.facet", "0.4.12"),
+                ("Facet_0.4.9.ipa", "Facet", "com.huami.facet", "0.4.9"),
+                ("Coda_0.1.36.ipa", "Coda", "wow.caicai.coda", "0.1.36"),
+                ("Coda_0.1.35.ipa", "Coda", "wow.caicai.coda", "0.1.35"),
+                ("Coda_0.1.34.ipa", "Coda", "wow.caicai.coda", "0.1.34"),
+                ("jinsb_2.6.0.ipa", "jinsb", "com.example.jinsb", "2.6.0"),
+            ]
+            for fn, name, bid, ver in specs:
+                p = os.path.join(td, fn)
+                make_test_ipa(p, name, bid, ver)
+                ipas.append({"filename": fn, "path": p})
+
+            env = os.environ.copy()
+            env["BARISTORE_HOME"] = td
+            env["TEST_IPAS"] = json.dumps(ipas)
+            env["PYTHONPATH"] = ROOT + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
+            proc = subprocess.Popen(
+                [sys.executable, "-c", server_code],
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                text=True, env=env, cwd=ROOT,
+            )
+            try:
+                base = proc.stdout.readline().strip()
+                if not base.startswith("http://127.0.0.1:"):
+                    err = proc.stderr.read() if proc.poll() is not None else ""
+                    self.fail(f"server failed: {base!r} {err}")
+                with sync_playwright() as p:
+                    browser = p.chromium.launch(headless=True, executable_path=chrome, args=["--no-sandbox"])
+                    try:
+                        ctx = browser.new_context(viewport={"width": 430, "height": 932})
+                        page = ctx.new_page()
+                        page_errors, console_errors, bad_responses = [], [], []
+                        page.on("pageerror", lambda e: page_errors.append(str(e)))
+                        page.on("console", lambda m: console_errors.append(m.text) if m.type == "error" else None)
+                        page.on("response", lambda r: bad_responses.append(f"{r.status} {r.url}") if r.status >= 400 else None)
+
+                        def patch_state(route):
+                            resp = route.fetch()
+                            data = resp.json()
+                            if isinstance(data, dict) and data.get("setup"):
+                                data["setup"]["paired"] = True
+                                data["setup"]["signed_in"] = True
+                                data["setup"]["wifi"] = True
+                                data["setup"]["loopback"] = True
+                                data["setup"]["enterprise"] = [{
+                                    "serial": "ENT1", "name": "Enterprise", "team": "ENT", "expires": "2027-01-01"
+                                }]
+                                data["settings"]["setup_done"] = True
+                                data["settings"]["language"] = "zh"
+                            route.fulfill(response=resp, json=data)
+
+                        page.route("**/api/state*", patch_state)
+                        page.goto(base + "/", wait_until="networkidle", timeout=15000)
+                        page.wait_for_timeout(450)
+                        page.evaluate("""async () => {
+                            await useLanguage("zh");
+                            tab = "projects";
+                            render();
+                        }""")
+                        page.wait_for_timeout(200)
+                        self.assertEqual(page.evaluate("() => S.projects.length"), 6)
+                        self.assertEqual(page.locator('.projlist .projcard').count(), 3)
+
+                        # Expand Facet in normal mode, keep Coda collapsed
+                        page.locator('.projlist .projrow[data-group-name="Facet"]').click()
+                        page.wait_for_timeout(150)
+                        self.assertEqual(page.locator('.projlist .projgrp-kid[data-name="Facet"]').count(), 2)
+
+                        # Enter select mode: grouping & Facet expansion MUST remain intact, NO swipe wrappers
+                        page.locator('.projbar .proj-sel').click()
+                        page.wait_for_timeout(200)
+                        self.assertEqual(page.locator('.projlist .projcard').count(), 3)
+                        self.assertEqual(page.locator('.projlist .swipe').count(), 0)
+                        self.assertEqual(page.locator('.projlist .projgrp-kid-sel[data-name="Facet"]').count(), 2)
+                        self.assertEqual(page.locator('.projlist .projgrp-tog[data-group-key="com.huami.facet"]').get_attribute("aria-expanded"), "true")
+                        self.assertEqual(page.locator('.projlist .projgrp-tog[data-group-key="wow.caicai.coda"]').get_attribute("aria-expanded"), "false")
+                        self.assertEqual(page.locator('.projbar h1').inner_text().strip(), "已选 0 项")
+
+                        # Tap collapsed Coda group header -> selects all 3 Coda versions
+                        page.locator('.projlist .projgrp-selbtn[data-group-name="Coda"]').click()
+                        page.wait_for_timeout(150)
+                        self.assertEqual(page.locator('.projlist .projgrp-selbtn[data-group-name="Coda"]').get_attribute("aria-pressed"), "true")
+                        self.assertEqual(page.locator('.projbar h1').inner_text().strip(), "已选 3 项")
+                        self.assertEqual(page.locator('.projselectbar .grow').inner_text().strip(), "已选 3 项")
+
+                        # Tap one Facet child version -> Facet group enters indeterminate (part) state, count becomes 4
+                        page.locator('.projlist .projgrp-kid-sel[data-name="Facet"][data-version="0.4.9"]').click()
+                        page.wait_for_timeout(150)
+                        facet_btn = page.locator('.projlist .projgrp-selbtn[data-group-name="Facet"]')
+                        self.assertEqual(facet_btn.get_attribute("aria-pressed"), "mixed")
+                        self.assertEqual(facet_btn.locator('.projchk.part').count(), 1)
+                        self.assertEqual(page.locator('.projbar h1').inner_text().strip(), "已选 4 项")
+                        page.screenshot(path="/tmp/bs_1657_select_grouped_dark.png")
+
+                        # Check OLED background & scrolled top-bar veil readability
+                        page.evaluate("""() => { S.settings.theme = "dark"; S.settings.oled = true; applyTheme(); }""")
+                        page.wait_for_timeout(120)
+                        self.assertEqual(page.evaluate("() => getComputedStyle(document.documentElement).backgroundColor"), "rgb(0, 0, 0)")
+                        page.screenshot(path="/tmp/bs_1657_select_grouped_oled.png")
+
+                        # Light mode screenshot showing grouped full-select + half-select
+                        page.evaluate("""() => { S.settings.theme = "light"; S.settings.oled = false; applyTheme(); }""")
+                        page.wait_for_timeout(150)
+                        page.screenshot(path="/tmp/bs_1657_select_grouped_light.png")
+
+                        # Back to dark, test tapping chevron on Coda toggles expand without changing Coda's selection
+                        page.evaluate("""() => { S.settings.theme = "dark"; S.settings.oled = false; applyTheme(); }""")
+                        page.wait_for_timeout(100)
+                        page.locator('.projlist .projgrp-tog[data-group-key="wow.caicai.coda"]').click()
+                        page.wait_for_timeout(150)
+                        self.assertEqual(page.locator('.projlist .projgrp-kid-sel[data-name="Coda"]').count(), 3)
+                        self.assertEqual(page.locator('.projbar h1').inner_text().strip(), "已选 4 项")
+
+                        # Tapping Facet group header when half-selected selects remaining Facet version (full group select -> 5)
+                        facet_btn.click()
+                        page.wait_for_timeout(150)
+                        self.assertEqual(facet_btn.get_attribute("aria-pressed"), "true")
+                        self.assertEqual(page.locator('.projbar h1').inner_text().strip(), "已选 5 项")
+
+                        # Select all / Deselect all button accuracy
+                        page.locator('.projbar .proj-act', has_text="全选").click()
+                        page.wait_for_timeout(150)
+                        self.assertEqual(page.locator('.projbar h1').inner_text().strip(), "已选 6 项")
+                        self.assertEqual(page.locator('.projbar .proj-act', has_text="取消全选").count(), 1)
+                        page.locator('.projbar .proj-act', has_text="取消全选").click()
+                        page.wait_for_timeout(150)
+                        self.assertEqual(page.locator('.projbar h1').inner_text().strip(), "已选 0 项")
+
+                        # Select Coda (3 items) + Facet 0.4.9 (1 item) = 4 items, delete selected -> keep Facet 0.4.12 + jinsb
+                        page.locator('.projlist .projgrp-selbtn[data-group-name="Coda"]').click()
+                        page.locator('.projlist .projgrp-kid-sel[data-name="Facet"][data-version="0.4.9"]').click()
+                        page.wait_for_timeout(150)
+                        self.assertEqual(page.locator('.projbar h1').inner_text().strip(), "已选 4 项")
+                        page.locator('.projselectbar button.bad').click()
+                        page.wait_for_timeout(180)
+                        msg = page.evaluate("() => document.querySelector('#ovl .alert p')?.textContent?.trim() || ''")
+                        self.assertIn("4", msg)
+                        page.locator('#ovl .alert button.bad').click()
+                        page.wait_for_timeout(400)
+                        remaining = sorted(page.evaluate("() => S.projects.map(x => `${x.name}:${x.version}`)"))
+                        self.assertEqual(remaining, ["Facet:0.4.12", "jinsb:2.6.0"])
+                        self.assertFalse(page.evaluate("() => !!cur().selecting"))
+                        self.assertFalse(page.evaluate("() => !!(cur().expanded && cur().expanded['com.huami.facet'])"))
+                        self.assertFalse(page.evaluate("() => !!(cur().expanded && cur().expanded['wow.caicai.coda'])"))
+
+                        self.assertEqual(page_errors, [], f"page errors: {page_errors}")
+                        self.assertEqual(console_errors, [], f"console errors: {console_errors}")
+                        self.assertEqual(bad_responses, [], f"bad HTTP responses: {bad_responses}")
+                    finally:
+                        browser.close()
+            finally:
+                if proc.stdin:
+                    try:
+                        proc.stdin.write("\n")
+                        proc.stdin.flush()
+                    except OSError:
+                        pass
+                    try:
+                        proc.stdin.close()
+                    except OSError:
+                        pass
+                proc.wait(timeout=10)
+
 if __name__ == "__main__":
     unittest.main()

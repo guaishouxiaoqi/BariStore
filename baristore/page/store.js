@@ -863,8 +863,8 @@ function projItemRow(item, p, opts = {}) {
   const selected = (p.selected || []).includes(item.id);
   const app = { name: item.name, icon_url: item.icon_url };
   if (p.selecting) {
-    return `<div class="projcard"><button class="li projrow" onclick="toggleProjSelect('${esc(item.id)}')">
-      <span class="projchk${selected ? " on" : ""}">${ic("check")}</span>
+    return `<div class="projcard"><button class="li projrow" data-id="${esc(item.id)}" data-name="${esc(item.name || item.filename)}" aria-pressed="${selected}" onclick="toggleProjSelect('${esc(item.id)}')">
+      <span class="projchk${selected ? " on" : ""}" aria-hidden="true">${ic("check")}</span>
       ${iconHtml(app, "i44")}<div class="projmeta"><div class="projname ell" dir="auto">${esc(item.name)}</div>
       <div class="projbid ell" dir="ltr">${esc(item.bundle_id)}</div>
       <div class="projver ell">${ver(item.version || "—")}</div></div></button></div>`;
@@ -895,6 +895,32 @@ function projGroupCard(group, p) {
   const head = group.items[0], expanded = !!(p.expanded && p.expanded[group.key]);
   const app = { name: head.name, icon_url: head.icon_url };
   const groupIds = group.items.map((x) => x.id).join(",");
+  if (p.selecting) {
+    const selSet = new Set(p.selected || []);
+    const pickedCount = group.items.filter((x) => selSet.has(x.id)).length;
+    const allOn = pickedCount === group.items.length;
+    const partOn = pickedCount > 0 && !allOn;
+    const stateAttr = allOn ? "true" : partOn ? "mixed" : "false";
+    return `<div class="projcard">
+      <div class="li projrow projgrp-selhead">
+        <button class="projgrp-selbtn" data-group-key="${esc(group.key)}" data-group-name="${esc(head.name || head.bundle_id)}" data-group-ids="${esc(groupIds)}" aria-pressed="${stateAttr}" onclick="toggleProjSelectGroup(this.dataset.groupIds.split(',').filter(Boolean))">
+          <span class="projchk${allOn ? " on" : partOn ? " part" : ""}" aria-hidden="true">${ic("check")}</span>
+          ${iconHtml(app, "i44")}<div class="projmeta"><div class="projname ell" dir="auto">${esc(head.name)}</div>
+          <div class="projbid ell" dir="ltr">${esc(head.bundle_id)}</div>
+          <div class="projver ell">${ver(head.version || "—")}</div></div>
+          <span class="projbadge">${t("{0} versions", group.items.length)}</span>
+        </button>
+        <button class="projgrp-tog" aria-expanded="${expanded}" aria-label="${esc(t("{0} versions", group.items.length))}" data-group-key="${esc(group.key)}" onclick="toggleProjGroupOpen('${esc(group.key)}')">${ic("right", "chev turn" + (expanded ? " on" : ""))}</button>
+      </div>
+      ${expanded ? `<div class="projgrp-kids">${group.items.map((item) => {
+        const on = selSet.has(item.id);
+        return `<button class="li projgrp-kid projgrp-kid-sel" data-id="${esc(item.id)}" data-name="${esc(item.name || item.filename)}" data-version="${esc(item.version || "")}" aria-pressed="${on}" onclick="toggleProjSelect('${esc(item.id)}')">
+          <span class="projchk${on ? " on" : ""}" aria-hidden="true">${ic("check")}</span>
+          <div class="grow"><div class="b small">${ver(item.version || "—")} · ${esc(fmtBytes(item.size))}</div>
+          <div class="muted small ell" dir="ltr">${esc(item.filename)}</div></div></button>`;
+      }).join("")}</div>` : ""}
+    </div>`;
+  }
   return `<div class="projcard">
     <div class="swipe" data-proj-id="grp:${esc(group.key)}">
       <div class="rowacts"><button class="del" data-group-key="${esc(group.key)}" data-group-name="${esc(head.name || head.bundle_id)}" data-group-ids="${esc(groupIds)}" onclick="closeSwipe();confirmDeleteProjectGroup(this.dataset.groupKey, this.dataset.groupName, this.dataset.groupIds.split(',').filter(Boolean))">${t("Delete")}</button></div>
@@ -913,9 +939,10 @@ function projGroupCard(group, p) {
 }
 VIEWS.home_projects = (p) => {
   const all = orderedProjects(p), dls = projDownloads(), shown = filteredProjects(p, all);
-  const grouped = !p.selecting && !p.reordering && !!projPrefs().group_same;
+  const grouped = !p.reordering && !!projPrefs().group_same;
   const total = all.length;
-  const selCount = (p.selected || []).length;
+  const allIds = new Set(all.map((x) => x.id));
+  const selCount = (p.selected || []).filter((id) => allIds.has(id)).length;
   const allSelected = total > 0 && selCount === total;
   barHtml = p.selecting
     ? `<div class="projbar projbar-float"><button class="proj-act" onclick="exitProjSelect()">${t("Cancel")}</button><h1>${esc(t("{0} selected", selCount))}</h1>
@@ -942,7 +969,7 @@ VIEWS.home_projects = (p) => {
     const listHtml = grouped
       ? groupProjects(shown).map((g) => projGroupCard(g, p)).join("")
       : shown.map((item, idx) => projItemRow(item, p, { idx, count: shown.length })).join("");
-    body = `<div class="projlist${p.reordering ? " proj-reorder-list" : ""}">${listHtml}</div>`;
+    body = `<div class="projlist${p.reordering ? " proj-reorder-list" : ""}${p.selecting ? " proj-sel-list" : ""}">${listHtml}</div>`;
   }
   const selectBar = p.selecting ? `<div class="projselectbar"><div class="grow">${esc(t("{0} selected", selCount))}</div>
     <button class="btn bad" ${selCount ? "" : "disabled"} onclick="confirmDeleteSelectedProjects()">${t("Delete")}</button></div>` : "";
@@ -1011,9 +1038,26 @@ function toggleProjSelect(id) {
   if (i >= 0) p.selected.splice(i, 1); else p.selected.push(id);
   render();
 }
+function toggleProjSelectGroup(ids) {
+  const p = cur();
+  const list = Array.isArray(ids) ? ids.filter(Boolean) : [];
+  if (!list.length) return;
+  p.selected ||= [];
+  const set = new Set(p.selected);
+  const allOn = list.every((id) => set.has(id));
+  if (allOn) {
+    const drop = new Set(list);
+    p.selected = p.selected.filter((id) => !drop.has(id));
+  } else {
+    for (const id of list) if (!set.has(id)) { set.add(id); p.selected.push(id); }
+  }
+  render();
+}
 function toggleProjSelectAll() {
   const p = cur(), ids = projList().map((x) => x.id);
-  p.selected = (p.selected || []).length === ids.length ? [] : ids;
+  const allIds = new Set(ids);
+  const curCount = (p.selected || []).filter((id) => allIds.has(id)).length;
+  p.selected = curCount === ids.length ? [] : ids;
   render();
 }
 function exitProjSelect() {
@@ -1104,12 +1148,26 @@ function confirmDeleteProjectGroup(key, name, ids) {
     } });
 }
 function confirmDeleteSelectedProjects() {
-  const p = cur(), ids = (p.selected || []).slice();
+  const p = cur();
+  const liveIds = new Set(projList().map((x) => x.id));
+  const ids = (p.selected || []).filter((id) => liveIds.has(id));
   if (!ids.length) return;
   ask({ title: t("Delete selected projects?"), message: t("Delete {0} saved IPA files from Projects? Installed apps and signed packages stay untouched.", ids.length),
     ok: "Delete", danger: true, run: async () => {
       const r = await act("project_remove", { ids });
       if (!r.ok) { toast(r.message, true); return; }
+      if (p.expanded) {
+        const drop = new Set(ids);
+        const counts = {};
+        for (const item of projList()) {
+          if (drop.has(item.id)) continue;
+          const k = String(item.bundle_id || "").toLowerCase() || ("id:" + item.id);
+          counts[k] = (counts[k] || 0) + 1;
+        }
+        for (const k of Object.keys(p.expanded)) {
+          if ((counts[k] || 0) < 2) delete p.expanded[k];
+        }
+      }
       p.selecting = false; p.selected = [];
       render();
     } });
