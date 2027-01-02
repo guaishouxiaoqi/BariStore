@@ -1146,5 +1146,8 @@
  "Imported {0}": "已匯入 {0}",
  "Imported {0} IPAs": "已匯入 {0} 個 IPA",
  "Imported {0}, failed {1}: {2}": "已匯入 {0} 個，失敗 {1} 個：{2}",
- "Failed to import {0} IPAs: {1}": "匯入失敗 {0} 個：{1}"
+ "Failed to import {0} IPAs: {1}": "匯入失敗 {0} 個：{1}",
+ "Delete {0} ({1}) and its saved IPA file from Projects? This cannot be undone. Installed apps and signed packages stay untouched.": "從「項目」中刪除 {0}（{1}）及其本機保留的 IPA 檔案？此操作無法復原，已安裝的 App 和已簽名套件不受影響。",
+ "Delete all {1} versions of {0}?": "刪除「{0}」的全部 {1} 個版本？",
+ "Delete all {1} saved IPA files for {0} from Projects? This cannot be undone. Installed apps and signed packages stay untouched.": "將從「項目」中刪除「{0}」集合下的全部 {1} 個已儲存 IPA 檔案。此操作無法復原，已安裝的 App 和已簽名套件不受影響。"
 }

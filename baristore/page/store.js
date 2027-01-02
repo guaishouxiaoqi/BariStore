@@ -884,8 +884,8 @@ function projItemRow(item, p, opts = {}) {
       </div></div>`;
   }
   return `<div class="projcard"><div class="swipe" data-proj-id="${esc(item.id)}">
-    <div class="rowacts"><button class="del" data-id="${esc(item.id)}" data-name="${esc(item.name || item.filename)}" onclick="confirmDeleteProject(this.dataset.id, this.dataset.name)">${t("Delete")}</button></div>
-    <button class="li tap projrow" data-id="${esc(item.id)}" data-name="${esc(item.name || item.filename)}" onclick="openProject(this.dataset.id)" oncontextmenu="event.preventDefault();confirmDeleteProject(this.dataset.id, this.dataset.name)">
+    <div class="rowacts"><button class="del" data-id="${esc(item.id)}" data-name="${esc(item.name || item.filename)}" data-version="${esc(item.version || "")}" onclick="confirmDeleteProject(this.dataset.id, this.dataset.name, this.dataset.version)">${t("Delete")}</button></div>
+    <button class="li tap projrow" data-id="${esc(item.id)}" data-name="${esc(item.name || item.filename)}" data-version="${esc(item.version || "")}" onclick="openProject(this.dataset.id)">
       ${iconHtml(app, "i44")}<div class="projmeta"><div class="projname ell" dir="auto">${esc(item.name)}</div>
       <div class="projbid ell" dir="ltr">${esc(item.bundle_id)}</div>
       <div class="projver ell">${ver(item.version || "—")}</div></div>${chev()}</button></div></div>`;
@@ -894,13 +894,14 @@ function projGroupCard(group, p) {
   if (group.items.length === 1) return projItemRow(group.items[0], p);
   const head = group.items[0], expanded = !!(p.expanded && p.expanded[group.key]);
   const app = { name: head.name, icon_url: head.icon_url };
+  const groupIds = group.items.map((x) => x.id).join(",");
   return `<div class="projcard">
-    <button class="li tap projrow" aria-expanded="${expanded}" onclick="toggleProjGroupOpen('${esc(group.key)}')">
+    <button class="li tap projrow" aria-expanded="${expanded}" data-group-key="${esc(group.key)}" data-group-name="${esc(head.name || head.bundle_id)}" data-group-ids="${esc(groupIds)}" onclick="toggleProjGroupOpen('${esc(group.key)}')">
       ${iconHtml(app, "i44")}<div class="projmeta"><div class="projname ell" dir="auto">${esc(head.name)}</div>
       <div class="projbid ell" dir="ltr">${esc(head.bundle_id)}</div>
       <div class="projver ell">${ver(head.version || "—")}</div></div>
       <span class="projbadge">${t("{0} versions", group.items.length)}</span>${ic("right", "chev turn" + (expanded ? " on" : ""))}</button>
-    ${expanded ? `<div class="projgrp-kids">${group.items.map((item) => `<button class="projgrp-kid" onclick="openProject('${esc(item.id)}')">
+    ${expanded ? `<div class="projgrp-kids">${group.items.map((item) => `<button class="projgrp-kid" data-id="${esc(item.id)}" data-name="${esc(item.name || item.filename)}" data-version="${esc(item.version || "")}" onclick="openProject('${esc(item.id)}')">
       <div class="grow"><div class="b small">${ver(item.version || "—")} · ${esc(fmtBytes(item.size))}</div>
       <div class="muted small ell" dir="ltr">${esc(item.filename)}</div></div>${chev()}</button>`).join("")}</div>` : ""}
   </div>`;
@@ -1069,13 +1070,100 @@ async function exitProjReorder(save) {
   }
   render();
 }
-function confirmDeleteProject(id, name) {
-  ask({ title: t("Delete project?"), message: t("Delete {0} and its saved IPA file from Projects? Installed apps and signed packages stay untouched.", name),
+function confirmDeleteProject(id, name, version = "") {
+  const msg = version
+    ? t("Delete {0} ({1}) and its saved IPA file from Projects? This cannot be undone. Installed apps and signed packages stay untouched.", name, version)
+    : t("Delete {0} and its saved IPA file from Projects? Installed apps and signed packages stay untouched.", name);
+  ask({ title: t("Delete project?"), message: msg,
     ok: "Delete", danger: true, run: async () => {
       const r = await act("project_remove", { id });
       if (!r.ok) toast(r.message, true);
     } });
 }
+function confirmDeleteProjectGroup(key, name, ids) {
+  const list = Array.isArray(ids) ? ids.filter(Boolean) : [];
+  if (!list.length) return;
+  ask({ title: t("Delete all {1} versions of {0}?", name, list.length),
+    message: t("Delete all {1} saved IPA files for {0} from Projects? This cannot be undone. Installed apps and signed packages stay untouched.", name, list.length),
+    ok: "Delete", danger: true, run: async () => {
+      const r = await act("project_remove", { ids: list });
+      if (!r.ok) { toast(r.message, true); return; }
+      const p = cur();
+      if (p?.expanded && key) delete p.expanded[key];
+      render();
+    } });
+}
+function projHoldTarget(el) {
+  const p = cur();
+  if (!p || p.selecting || p.reordering || (p.kind !== "home" && p.kind !== "addipa") || (p.kind === "home" && tab !== "projects")) return null;
+  if (el?.closest?.(".rowacts, .projmv, .projchk")) return null;
+  return el?.closest?.(".projlist .projgrp-kid[data-id], .projlist .projrow[data-group-key], .projlist .projrow[data-id]") || null;
+}
+function openProjHoldConfirm(target) {
+  if (!target || alertBox) return;
+  if (target.dataset.groupKey) {
+    const ids = String(target.dataset.groupIds || "").split(",").filter(Boolean);
+    confirmDeleteProjectGroup(target.dataset.groupKey, target.dataset.groupName || "", ids);
+  } else if (target.dataset.id) {
+    confirmDeleteProject(target.dataset.id, target.dataset.name || "", target.dataset.version || "");
+  }
+}
+let projHoldTimer = 0, projHeld = null, projSuppressClick = false, projSuppressTimer = 0;
+function clearProjHold() { clearTimeout(projHoldTimer); projHoldTimer = 0; }
+function armProjSuppress(ms = 1200) {
+  projSuppressClick = true;
+  clearTimeout(projSuppressTimer);
+  projSuppressTimer = setTimeout(() => { projSuppressClick = false; if (projHeld && !projHeld.fired) projHeld = null; }, ms);
+}
+document.addEventListener("pointerdown", (e) => {
+  if (e.button && e.button !== 0) return;
+  const target = projHoldTarget(e.target);
+  if (!target || alertBox || menu) return;
+  clearProjHold();
+  projHeld = { target, x: e.clientX, y: e.clientY, fired: false, moved: false };
+  projHoldTimer = setTimeout(() => {
+    if (projHeld?.target !== target) return;
+    projHeld.fired = true;
+    armProjSuppress(1200);
+    letGo(true);
+    haptic();
+    openProjHoldConfirm(target);
+  }, 500);
+}, { passive: true });
+document.addEventListener("pointermove", (e) => {
+  if (projHeld && !projHeld.fired && !projHeld.moved && Math.hypot(e.clientX - projHeld.x, e.clientY - projHeld.y) > 10) {
+    projHeld.moved = true;
+    clearProjHold();
+  }
+}, { passive: true });
+document.addEventListener("pointerup", () => {
+  clearProjHold();
+  if (!projHeld) return;
+  if (projHeld.moved && !projHeld.fired) armProjSuppress(450);
+  else if (!projHeld.fired) projHeld = null;
+}, { passive: true });
+document.addEventListener("pointercancel", () => {
+  clearProjHold();
+  projHeld = null;
+}, { passive: true });
+document.addEventListener("click", (e) => {
+  if (!projSuppressClick && !projHeld?.fired && !projHeld?.moved) return;
+  if (e.target.closest?.(".projlist .projgrp-kid, .projlist .projrow")) {
+    e.preventDefault();
+    e.stopPropagation();
+  }
+  projSuppressClick = false;
+  clearTimeout(projSuppressTimer);
+  projHeld = null;
+}, true);
+document.addEventListener("contextmenu", (e) => {
+  const target = projHoldTarget(e.target);
+  if (!target) return;
+  e.preventDefault();
+  clearProjHold();
+  projHeld = null;
+  if (!alertBox && !menu) openProjHoldConfirm(target);
+});
 function confirmDeleteSelectedProjects() {
   const p = cur(), ids = (p.selected || []).slice();
   if (!ids.length) return;

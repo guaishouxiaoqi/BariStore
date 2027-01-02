@@ -1304,5 +1304,282 @@ finally:
                     proc.stdin.close()
                 proc.wait(timeout=10)
 
+    def test_long_press_delete_with_double_confirmation(self):
+        # Verify all 9 language catalogs contain the new confirmation keys with identical placeholders
+        lang_dir = os.path.join(ROOT, "baristore", "lang")
+        for fn in sorted(os.listdir(lang_dir)):
+            if not fn.endswith(".json"):
+                continue
+            with open(os.path.join(lang_dir, fn), encoding="utf-8") as f:
+                d = json.load(f)
+            for key in (
+                "Delete {0} ({1}) and its saved IPA file from Projects? This cannot be undone. Installed apps and signed packages stay untouched.",
+                "Delete all {1} versions of {0}?",
+                "Delete all {1} saved IPA files for {0} from Projects? This cannot be undone. Installed apps and signed packages stay untouched.",
+            ):
+                self.assertIn(key, d, f"missing {key!r} in {fn}")
+
+        screens_css = read_page("screens.css")
+        self.assertIn(".projcard .li.projrow", screens_css)
+        self.assertIn("-webkit-touch-callout: none;", screens_css)
+        self.assertIn("user-select: none;", screens_css)
+
+        chrome = shutil.which("chromium") or "/usr/bin/chromium"
+        if not os.path.isfile(chrome):
+            self.skipTest("chromium not installed")
+        try:
+            from playwright.sync_api import sync_playwright
+        except ImportError:
+            self.skipTest("playwright not installed")
+
+        server_code = r"""
+import json, os, sys
+from baristore import app as app_mod, projects, web
+home = os.environ["BARISTORE_HOME"]
+os.makedirs(home, exist_ok=True)
+with open(os.path.join(home, "settings.json"), "w", encoding="utf-8") as f:
+    json.dump({"setup_done": True, "language": "zh", "theme": "dark", "oled": False}, f)
+projects.save_prefs(group_same=True)
+a = app_mod.App(reading=True)
+for ipa in json.loads(os.environ["TEST_IPAS"]):
+    r = projects.adopt(ipa["path"], filename=ipa["filename"], source="file")
+    assert r.get("id"), f"failed to seed project {ipa}: {r}"
+key = "holddel012345678"
+w = web.Web(a, 0, key, on_quit=lambda: None)
+w.start()
+port = w.server.server_address[1]
+w.port = port
+print(f"http://127.0.0.1:{port}/{key}", flush=True)
+try:
+    sys.stdin.readline()
+finally:
+    w.stop()
+"""
+        with tempfile.TemporaryDirectory(prefix="bs_hold_del_") as td:
+            specs = [
+                ("Awe_1.1.8.ipa", "Awe", "com.example.awe", "1.1.8"),
+                ("Awe_1.1.2.ipa", "Awe", "com.example.awe", "1.1.2"),
+                ("jinsb_2.6.0.ipa", "jinsb", "com.example.jinsb", "2.6.0"),
+                ("Coda_1.7.4.ipa", "Coda", "com.example.coda", "1.7.4"),
+                ("Coda_1.7.3.ipa", "Coda", "com.example.coda", "1.7.3"),
+                ("Coda_1.7.2.ipa", "Coda", "com.example.coda", "1.7.2"),
+            ]
+            ipas = []
+            for fn, name, bid, ver in specs:
+                p_ipa = os.path.join(td, fn)
+                make_test_ipa(p_ipa, name=name, bundle_id=bid, version=ver)
+                ipas.append({"filename": fn, "path": p_ipa})
+
+            env = os.environ.copy()
+            env["BARISTORE_HOME"] = td
+            env["TEST_IPAS"] = json.dumps(ipas)
+            env["PYTHONPATH"] = ROOT + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
+            proc = subprocess.Popen(
+                [sys.executable, "-c", server_code],
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                text=True, env=env, cwd=ROOT,
+            )
+            try:
+                base = proc.stdout.readline().strip()
+                if not base.startswith("http://127.0.0.1:"):
+                    err = proc.stderr.read() if proc.poll() is not None else ""
+                    self.fail(f"server failed: {base!r} {err}")
+                with sync_playwright() as p:
+                    browser = p.chromium.launch(headless=True, executable_path=chrome, args=["--no-sandbox"])
+                    try:
+                        ctx = browser.new_context(viewport={"width": 430, "height": 932})
+                        page = ctx.new_page()
+                        page_errors, console_errors, bad_responses = [], [], []
+                        page.on("pageerror", lambda e: page_errors.append(str(e)))
+                        page.on("console", lambda m: console_errors.append(m.text) if m.type == "error" else None)
+                        page.on("response", lambda r: bad_responses.append(f"{r.status} {r.url}") if r.status >= 400 else None)
+
+                        def patch_state(route):
+                            resp = route.fetch()
+                            data = resp.json()
+                            if isinstance(data, dict) and data.get("setup"):
+                                data["setup"]["paired"] = True
+                                data["setup"]["signed_in"] = True
+                                data["setup"]["wifi"] = True
+                                data["setup"]["loopback"] = True
+                                data["setup"]["enterprise"] = [{
+                                    "serial": "ENT1", "name": "Enterprise", "team": "ENT", "expires": "2027-01-01"
+                                }]
+                                data["settings"]["setup_done"] = True
+                                data["settings"]["language"] = "zh"
+                            route.fulfill(response=resp, json=data)
+
+                        page.route("**/api/state*", patch_state)
+                        page.goto(base + "/", wait_until="networkidle", timeout=15000)
+                        page.wait_for_timeout(450)
+
+                        # Ensure Projects tab is active with seeded projects and group_same enabled
+                        page.evaluate("""async () => {
+                            await useLanguage("zh");
+                            tab = "projects";
+                            render();
+                        }""")
+                        page.wait_for_timeout(200)
+                        self.assertEqual(page.evaluate("() => S.projects.length"), 6)
+
+                        # Helper to simulate real touch/mouse hold (>= 520ms) and release
+                        def long_press(selector, move_dx=0):
+                            box = page.locator(selector).first.bounding_box()
+                            self.assertIsNotNone(box, f"selector not visible: {selector}")
+                            cx, cy = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+                            page.mouse.move(cx, cy)
+                            page.mouse.down()
+                            if move_dx:
+                                page.wait_for_timeout(120)
+                                page.mouse.move(cx + move_dx, cy, steps=4)
+                                page.wait_for_timeout(450)
+                                page.mouse.up()
+                            else:
+                                page.wait_for_timeout(560)
+                                page.mouse.up()
+                            page.wait_for_timeout(150)
+
+                        # Check CSS user-select / touch-callout protection
+                        css_guard = page.evaluate("""() => {
+                            const row = document.querySelector('.projlist .projrow');
+                            const cs = getComputedStyle(row);
+                            return { userSelect: cs.userSelect };
+                        }""")
+                        self.assertEqual(css_guard["userSelect"], "none")
+
+                        # 1) Drag > 10px cancels long-press (no alert, no crash)
+                        long_press('.projlist .projrow[data-name="jinsb"]', move_dx=22)
+                        self.assertIsNone(page.evaluate("() => document.querySelector('#ovl .alert')"))
+                        self.assertEqual(page.evaluate("() => cur().kind"), "home")
+
+                        # 2) Multi-select mode disables long-press delete
+                        page.evaluate("() => { projMenuPick('select'); }")
+                        page.wait_for_timeout(100)
+                        long_press('.projlist .projrow')
+                        self.assertIsNone(page.evaluate("() => document.querySelector('#ovl .alert')"))
+                        page.evaluate("() => { exitProjSelect(); }")
+                        page.wait_for_timeout(100)
+
+                        # 3) Reorder mode disables long-press delete
+                        page.evaluate("() => { projMenuPick('reorder'); }")
+                        page.wait_for_timeout(100)
+                        long_press('.projlist .projcard')
+                        self.assertIsNone(page.evaluate("() => document.querySelector('#ovl .alert')"))
+                        page.evaluate("() => { exitProjReorder(false); }")
+                        page.wait_for_timeout(100)
+
+                        # 4) Expand Awe group and verify single child version long-press delete
+                        page.locator('.projlist .projrow[data-group-name="Awe"]').click()
+                        page.wait_for_timeout(150)
+                        self.assertEqual(page.locator('.projlist .projgrp-kid[data-name="Awe"]').count(), 2)
+
+                        long_press('.projlist .projgrp-kid[data-name="Awe"][data-version="1.1.2"]')
+                        kid_alert = page.evaluate("""() => {
+                            const a = document.querySelector('#ovl .alert');
+                            return a ? {
+                                title: a.querySelector('h3')?.textContent?.trim() || '',
+                                msg: a.querySelector('p')?.textContent?.trim() || '',
+                                curKind: cur().kind,
+                            } : null;
+                        }""")
+                        self.assertIsNotNone(kid_alert)
+                        self.assertEqual(kid_alert["title"], "删除项目？")
+                        self.assertIn("Awe", kid_alert["msg"])
+                        self.assertIn("1.1.2", kid_alert["msg"])
+                        self.assertNotIn("<bdi", kid_alert["msg"])
+                        self.assertIn("不可撤销", kid_alert["msg"])
+                        self.assertEqual(kid_alert["curKind"], "home")
+                        page.screenshot(path="/tmp/bs_1655_hold_single_dark.png")
+
+                        # Cancel keeps both Awe versions
+                        page.locator('#ovl .alert button', has_text="取消").click()
+                        page.wait_for_timeout(120)
+                        self.assertEqual(page.evaluate("() => S.projects.filter(x => x.name === 'Awe').length"), 2)
+
+                        # Confirm deletes ONLY Awe 1.1.2, leaving 1.1.8
+                        long_press('.projlist .projgrp-kid[data-name="Awe"][data-version="1.1.2"]')
+                        page.locator('#ovl .alert button.bad').click()
+                        page.wait_for_timeout(350)
+                        awe_left = page.evaluate("() => S.projects.filter(x => x.name === 'Awe').map(x => x.version)")
+                        self.assertEqual(awe_left, ["1.1.8"])
+
+                        # 5) Single ordinary project row (jinsb) long-press: cancel then confirm
+                        long_press('.projlist .projrow[data-name="jinsb"]')
+                        solo_alert = page.evaluate("""() => ({
+                            title: document.querySelector('#ovl .alert h3')?.textContent?.trim() || '',
+                            msg: document.querySelector('#ovl .alert p')?.textContent?.trim() || '',
+                            curKind: cur().kind,
+                        })""")
+                        self.assertEqual(solo_alert["title"], "删除项目？")
+                        self.assertIn("jinsb", solo_alert["msg"])
+                        self.assertIn("2.6.0", solo_alert["msg"])
+                        self.assertIn("不可撤销", solo_alert["msg"])
+                        self.assertEqual(solo_alert["curKind"], "home")
+                        page.locator('#ovl .alert button', has_text="取消").click()
+                        page.wait_for_timeout(120)
+                        self.assertEqual(page.evaluate("() => S.projects.filter(x => x.name === 'jinsb').length"), 1)
+
+                        long_press('.projlist .projrow[data-name="jinsb"]')
+                        page.locator('#ovl .alert button.bad').click()
+                        page.wait_for_timeout(350)
+                        self.assertEqual(page.evaluate("() => S.projects.filter(x => x.name === 'jinsb').length"), 0)
+
+                        # 6) Multi-version group header (Coda, 3 versions) long-press (collapsed):
+                        #    does NOT expand group, clearly mentions 3 versions, cancel keeps all 3, confirm deletes all 3
+                        coda_expanded_before = page.locator('.projlist .projrow[data-group-name="Coda"]').get_attribute("aria-expanded")
+                        self.assertEqual(coda_expanded_before, "false")
+                        long_press('.projlist .projrow[data-group-name="Coda"]')
+                        grp_alert = page.evaluate("""() => ({
+                            title: document.querySelector('#ovl .alert h3')?.textContent?.trim() || '',
+                            msg: document.querySelector('#ovl .alert p')?.textContent?.trim() || '',
+                            expanded: document.querySelector('.projlist .projrow[data-group-name="Coda"]')?.getAttribute('aria-expanded'),
+                        })""")
+                        self.assertEqual(grp_alert["title"], "删除“Coda”的全部 3 个版本？")
+                        self.assertIn("Coda", grp_alert["msg"])
+                        self.assertIn("3", grp_alert["msg"])
+                        self.assertIn("不可撤销", grp_alert["msg"])
+                        self.assertEqual(grp_alert["expanded"], "false")
+                        page.screenshot(path="/tmp/bs_1655_hold_group_dark.png")
+
+                        # Light mode screenshot of the same group confirmation alert
+                        page.evaluate("""() => {
+                            S.settings.theme = "light";
+                            applyTheme();
+                        }""")
+                        page.wait_for_timeout(150)
+                        page.screenshot(path="/tmp/bs_1655_hold_group_light.png")
+
+                        # Cancel keeps all 3 Coda versions
+                        page.locator('#ovl .alert button', has_text="取消").click()
+                        page.wait_for_timeout(120)
+                        self.assertEqual(page.evaluate("() => S.projects.filter(x => x.name === 'Coda').length"), 3)
+
+                        # Confirm via contextmenu also works and deletes entire Coda group
+                        page.locator('.projlist .projrow[data-group-name="Coda"]').dispatch_event("contextmenu")
+                        page.wait_for_timeout(150)
+                        self.assertIn("3 个版本", page.locator('#ovl .alert h3').text_content())
+                        page.locator('#ovl .alert button.bad').click()
+                        page.wait_for_timeout(400)
+                        remaining = page.evaluate("() => S.projects.map(x => `${x.name}:${x.version}`)")
+                        self.assertEqual(remaining, ["Awe:1.1.8"])
+
+                        self.assertEqual(page_errors, [], f"page errors: {page_errors}")
+                        self.assertEqual(console_errors, [], f"console errors: {console_errors}")
+                        self.assertEqual(bad_responses, [], f"bad HTTP responses: {bad_responses}")
+                    finally:
+                        browser.close()
+            finally:
+                if proc.stdin:
+                    try:
+                        proc.stdin.write("\n")
+                        proc.stdin.flush()
+                    except OSError:
+                        pass
+                    try:
+                        proc.stdin.close()
+                    except OSError:
+                        pass
+                proc.wait(timeout=10)
+
 if __name__ == "__main__":
     unittest.main()

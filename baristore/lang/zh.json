@@ -1146,5 +1146,8 @@
  "Imported {0}": "已导入 {0}",
  "Imported {0} IPAs": "已导入 {0} 个 IPA",
  "Imported {0}, failed {1}: {2}": "已导入 {0} 个，失败 {1} 个：{2}",
- "Failed to import {0} IPAs: {1}": "导入失败 {0} 个：{1}"
+ "Failed to import {0} IPAs: {1}": "导入失败 {0} 个：{1}",
+ "Delete {0} ({1}) and its saved IPA file from Projects? This cannot be undone. Installed apps and signed packages stay untouched.": "从“项目”中删除 {0}（{1}）及其本地保留的 IPA 文件？此操作不可撤销，已安装的应用和已签名包不受影响。",
+ "Delete all {1} versions of {0}?": "删除“{0}”的全部 {1} 个版本？",
+ "Delete all {1} saved IPA files for {0} from Projects? This cannot be undone. Installed apps and signed packages stay untouched.": "将从“项目”中删除“{0}”集合下的全部 {1} 个已保存 IPA 文件。此操作不可撤销，已安装的应用和已签名包不受影响。"
 }

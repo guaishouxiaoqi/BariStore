@@ -627,11 +627,11 @@ body.down #ovl { visibility: hidden; }
 .projdl-btn svg.i { width: 15px; height: 15px; stroke-width: 2.4; }
 .projdl-retry { flex: none; height: 30px; padding: 0 12px; border-radius: 99px; background: var(--soft); color: var(--acc);
   font-size: 13px; font-weight: 600; }
-.projlist { margin: 0 16px; display: flex; flex-direction: column; gap: 10px; }
+.projlist { margin: 0 16px; display: flex; flex-direction: column; gap: 10px; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
 .projcard { background: var(--card); border-radius: 18px; overflow: hidden; border: .5px solid var(--line); position: relative; }
 .projcard .swipe { background: var(--card); }
 .projcard .swipe > .li.tap { background: var(--card); min-height: 74px; padding: 11px 14px; }
-.projcard .li.projrow { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 74px; padding: 11px 14px; text-align: start; }
+.projcard .li.projrow { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 74px; padding: 11px 14px; text-align: start; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
 .projrow .projmeta { flex: 1; min-width: 0; }
 .projrow .projname { font-size: 16px; font-weight: 700; color: var(--text); }
 .projrow .projbid { font-size: 13px; font-weight: 500; color: var(--warn); margin-top: 2px; }
@@ -649,7 +649,7 @@ body.down #ovl { visibility: hidden; }
 .projrow .projmv svg.i { width: 14px; height: 14px; }
 .projcard .projgrp-kids { border-top: .5px solid var(--line); padding: 4px 0; background: var(--bg); }
 .projcard .projgrp-kid { display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 14px 10px 72px; text-align: start;
-  position: relative; }
+  position: relative; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
 .projcard .projgrp-kid + .projgrp-kid::before { content: ""; position: absolute; top: 0; left: 72px; right: 0; height: .5px; background: var(--line); }
 .projcard .projgrp-kid .grow { min-width: 0; }
 .projselectbar { position: fixed; left: 16px; right: 16px; bottom: calc(74px + var(--tab-bottom));
