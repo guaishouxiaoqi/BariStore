@@ -533,7 +533,7 @@ async function reset() {
   offlineBytes = 0;
   for (const k of TABS) stacks[k] = [{ kind: "home" }];
   stacks.setup = [{ kind: "setup" }];
-  tab = "featured";
+  tab = "projects";
   saveNav();
   render();
   toast("BariStore is reset.");

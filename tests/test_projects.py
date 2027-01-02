@@ -330,7 +330,15 @@ class ProjectsUiAndSigningTests(unittest.TestCase):
     def test_nav_menus_featured_and_css(self):
         nav = read_page("nav.js")
         self.assertIn('const TABS = ["featured", "projects", "apps", "options"];', nav)
+        self.assertIn('let tab = "projects", motion = "";', nav)
         self.assertIn('local: () => t("Projects"), addipa: () => t("Projects")', nav)
+        setup_js = read_page("setup.js")
+        options_js = read_page("options.js")
+        self.assertIn('tab = "projects";', setup_js)
+        self.assertIn('tab = "projects";', options_js)
+        self.assertNotIn('tab = "featured"', nav)
+        self.assertNotIn('tab = "featured"', setup_js)
+        self.assertNotIn('tab = "featured"', options_js)
 
         store = read_page("store.js")
         feat_start = store.index("VIEWS.home_featured =")
@@ -1123,6 +1131,178 @@ finally:
                     proc.stdin.close()
                 proc.wait(timeout=10)
 
+    def test_default_launch_opens_projects_tab(self):
+        chrome = shutil.which("chromium") or "/usr/bin/chromium"
+        if not os.path.isfile(chrome):
+            self.skipTest("chromium not installed")
+        try:
+            from playwright.sync_api import sync_playwright
+        except ImportError:
+            self.skipTest("playwright not installed")
+
+        server_code = r"""
+import json, os, sys
+from baristore import app as app_mod, web
+home = os.environ["BARISTORE_HOME"]
+os.makedirs(home, exist_ok=True)
+with open(os.path.join(home, "settings.json"), "w", encoding="utf-8") as f:
+    json.dump({"setup_done": True, "language": "zh", "theme": "dark", "oled": False}, f)
+a = app_mod.App(reading=True)
+key = "defproj012345678"
+w = web.Web(a, 0, key, on_quit=lambda: None)
+w.start()
+port = w.server.server_address[1]
+w.port = port
+print(f"http://127.0.0.1:{port}/{key}", flush=True)
+try:
+    sys.stdin.readline()
+finally:
+    w.stop()
+"""
+        with tempfile.TemporaryDirectory(prefix="bs_defproj_") as td:
+            env = os.environ.copy()
+            env["BARISTORE_HOME"] = td
+            env["PYTHONPATH"] = ROOT + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
+            proc = subprocess.Popen(
+                [sys.executable, "-c", server_code],
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                text=True, env=env, cwd=ROOT,
+            )
+            try:
+                base = proc.stdout.readline().strip()
+                with sync_playwright() as p:
+                    browser = p.chromium.launch(headless=True, executable_path=chrome, args=["--no-sandbox"])
+                    try:
+                        def patch_state(route):
+                            resp = route.fetch()
+                            data = resp.json()
+                            if isinstance(data, dict) and data.get("setup"):
+                                data["setup"]["paired"] = True
+                                data["setup"]["signed_in"] = True
+                                data["setup"]["wifi"] = True
+                                data["setup"]["loopback"] = True
+                                data["setup"]["enterprise"] = [{
+                                    "serial": "ENT1", "name": "Enterprise", "team": "ENT", "expires": "2027-01-01"
+                                }]
+                                data["settings"]["setup_done"] = True
+                                data["settings"]["language"] = "zh"
+                                data["projects"] = [
+                                    {"id": "p-1", "path": "/tmp/a.ipa", "filename": "MG_Live_5.1.ipa",
+                                     "name": "MG Live", "bundle_id": "com.saicmotor.mgapp", "version": "5.1.0",
+                                     "size": 185000000, "icon_url": "", "info": {"extensions": [], "removable": True}},
+                                ]
+                                data["project_downloads"] = []
+                            route.fulfill(response=resp, json=data)
+
+                        # 1) Mobile cold start: lands directly on Projects with lens aligned
+                        ctx = browser.new_context(viewport={"width": 430, "height": 932})
+                        page = ctx.new_page()
+                        page_errors, console_errors, bad_responses = [], [], []
+                        page.on("pageerror", lambda e: page_errors.append(str(e)))
+                        page.on("console", lambda m: console_errors.append(m.text) if m.type == "error" else None)
+                        page.on("response", lambda r: bad_responses.append(f"{r.status} {r.url}") if r.status >= 400 else None)
+                        page.route("**/api/state*", patch_state)
+                        page.goto(base + "/", wait_until="networkidle", timeout=15000)
+                        page.wait_for_timeout(450)
+
+                        cold = page.evaluate("""() => {
+                            const activeBtn = document.querySelector('#tabs .tabs-main button.on');
+                            const lens = document.querySelector('#tabs .lens');
+                            const btnR = activeBtn?.getBoundingClientRect();
+                            const lensR = lens?.getBoundingClientRect();
+                            const h1 = document.querySelector('.pg:not([hidden]) h1');
+                            return {
+                                tab,
+                                h1Text: h1?.textContent?.trim() || '',
+                                activeTab: activeBtn?.dataset?.t || '',
+                                ariaCurrent: activeBtn?.getAttribute('aria-current') || '',
+                                lensOff: !!lens?.classList.contains('off'),
+                                leftDelta: (btnR && lensR) ? Math.abs(btnR.left - lensR.left) : 999,
+                                widthDelta: (btnR && lensR) ? Math.abs(btnR.width - lensR.width) : 999,
+                                projRows: document.querySelectorAll('.pg:not([hidden]) .projrow').length,
+                            };
+                        }""")
+                        self.assertEqual(cold["tab"], "projects")
+                        self.assertEqual(cold["h1Text"], "项目")
+                        self.assertEqual(cold["activeTab"], "projects")
+                        self.assertEqual(cold["ariaCurrent"], "page")
+                        self.assertFalse(cold["lensOff"])
+                        self.assertLessEqual(cold["leftDelta"], 1.5, f"lens misaligned: {cold}")
+                        self.assertLessEqual(cold["widthDelta"], 1.5, f"lens width mismatch: {cold}")
+                        self.assertEqual(cold["projRows"], 1)
+
+                        # Explicit switching to other tabs still works cleanly
+                        for tname, expected_title in (("featured", "精选"), ("apps", "应用"), ("options", "设置")):
+                            page.evaluate(f"() => switchTab('{tname}')")
+                            page.wait_for_timeout(180)
+                            st = page.evaluate("""() => ({
+                                tab,
+                                h1: document.querySelector('.pg:not([hidden]) h1')?.textContent?.trim() || '',
+                                lensOff: !!document.querySelector('#tabs .lens')?.classList.contains('off'),
+                                onBtn: document.querySelector('#tabs button.on')?.dataset?.t || '',
+                            })""")
+                            self.assertEqual(st["tab"], tname)
+                            self.assertEqual(st["onBtn"], tname)
+                            self.assertEqual(st["h1"], expected_title)
+                            self.assertEqual(st["lensOff"], tname == "options")
+
+                        # 2) Session nav restore still honors explicit saved tab (featured)
+                        ctx.close()
+                        restore_ctx = browser.new_context(viewport={"width": 430, "height": 932})
+                        restore_ctx.add_init_script("""
+                            if (!sessionStorage.getItem('__test_seeded')) {
+                                sessionStorage.setItem('__test_seeded', '1');
+                                sessionStorage.setItem('nav', JSON.stringify({
+                                    tab: 'featured', exit: false, stacks: { featured: [{ kind: 'home', y: 0 }] }
+                                }));
+                            }
+                        """)
+                        rpage = restore_ctx.new_page()
+                        rpage.on("pageerror", lambda e: page_errors.append(str(e)))
+                        rpage.on("console", lambda m: console_errors.append(m.text) if m.type == "error" else None)
+                        rpage.on("response", lambda r: bad_responses.append(f"{r.status} {r.url}") if r.status >= 400 else None)
+                        rpage.route("**/api/state*", patch_state)
+                        rpage.goto(base + "/", wait_until="networkidle", timeout=15000)
+                        rpage.wait_for_timeout(300)
+                        self.assertEqual(rpage.evaluate("() => tab"), "featured")
+                        self.assertEqual(rpage.evaluate("() => document.querySelector('#tabs .tabs-main button.on')?.dataset?.t"), "featured")
+                        restore_ctx.close()
+
+                        # 3) iPad/wide cold start: sidebar highlights projects
+                        ipad_ctx = browser.new_context(viewport={"width": 1024, "height": 768})
+                        ipad_page = ipad_ctx.new_page()
+                        ipad_page.on("pageerror", lambda e: page_errors.append(str(e)))
+                        ipad_page.on("console", lambda m: console_errors.append(m.text) if m.type == "error" else None)
+                        ipad_page.on("response", lambda r: bad_responses.append(f"{r.status} {r.url}") if r.status >= 400 else None)
+                        ipad_page.route("**/api/state*", patch_state)
+                        ipad_page.goto(base + "/", wait_until="networkidle", timeout=15000)
+                        ipad_page.wait_for_timeout(400)
+                        ipad = ipad_page.evaluate("""() => ({
+                            tab,
+                            sideOn: document.querySelector('#side .it.on')?.dataset?.t || '',
+                            sideAria: document.querySelector('#side .it.on')?.getAttribute('aria-current') || '',
+                            h1: document.querySelector('.pg:not([hidden]) h1')?.textContent?.trim() || '',
+                        })""")
+                        self.assertEqual(ipad["tab"], "projects")
+                        self.assertEqual(ipad["sideOn"], "projects")
+                        self.assertEqual(ipad["sideAria"], "page")
+                        self.assertEqual(ipad["h1"], "项目")
+                        ipad_ctx.close()
+
+                        self.assertEqual(page_errors, [], f"page errors: {page_errors}")
+                        self.assertEqual(console_errors, [], f"console errors: {console_errors}")
+                        self.assertEqual(bad_responses, [], f"bad HTTP responses: {bad_responses}")
+                    finally:
+                        browser.close()
+            finally:
+                if proc.stdin:
+                    try:
+                        proc.stdin.write("\n")
+                        proc.stdin.flush()
+                    except OSError:
+                        pass
+                    proc.stdin.close()
+                proc.wait(timeout=10)
 
 if __name__ == "__main__":
     unittest.main()

@@ -336,7 +336,7 @@ async function switchIn() {
   if (!r.ok) { render(); toast(r.message, true); return; }
   document.querySelectorAll(".toast").forEach((el) => el.remove());
   stacks.setup = [{ kind: "setup" }];
-  tab = "featured";
+  tab = "projects";
   await poll();
   render();
   switched(r);

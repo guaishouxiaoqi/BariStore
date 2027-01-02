@@ -2,7 +2,7 @@
 // ---------------------------------------------------------------- BariStore's state
 /** `boot` is BariStore's run this page knows; kept for the session with the tab, its pages, the exit screen and the
  *  last state (`nav`, `last`), so what is kept belongs to its run: a new run (BariStore quit and was started again at the
- *  same address) finds a page of the old one, drops them and starts at Featured's home, never at an exit screen. */
+ *  same address) finds a page of the old one, drops them and starts at Projects' home, never at an exit screen. */
 let rev = "", failures = 0, polling = false, boot = null;
 try { boot = sessionStorage.getItem("boot"); } catch (e) {}
 function dropKept() {

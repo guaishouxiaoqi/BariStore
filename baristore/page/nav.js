@@ -5,7 +5,7 @@
  *  Featured. Each page is a layer of its own (`.pg`) that scrolls in its own box: the page under the one shown is
  *  there, drawn, so a swipe back shows it from its first frame, and each keeps its scroll. */
 const TABS = ["featured", "projects", "apps", "options"];
-let tab = "featured", motion = "";
+let tab = "projects", motion = "";
 const stacks = { featured: [{ kind: "home" }], projects: [{ kind: "home" }], apps: [{ kind: "home" }], options: [{ kind: "home" }], setup: [{ kind: "setup" }] };
 function needsSetup() { return S && (!S.setup.paired || !signers().length || !S.settings.setup_done); }
 const rootName = () => needsSetup() ? "setup" : tab;
@@ -598,7 +598,7 @@ function saveNav() {
     ...Object.fromEntries(["kind", ...KEPT[p.kind]].map((k) => [k, p[k]])), y: Math.round(p.y || p.restoreY || 0) }));
   try { sessionStorage.setItem("nav", JSON.stringify({ tab, exit: exitOpen, stacks: { [tab]: keep(stacks[tab]) } })); } catch (e) {}
 }
-/** After a-Shell's reload: the tab, its pages and where each was scrolled; a page opened anew starts at Featured. */
+/** After a-Shell's reload: the tab, its pages and where each was scrolled; a page opened anew starts at Projects. */
 function restoreNav() {
   try {
     const n = JSON.parse(sessionStorage.getItem("nav") || "null");
@@ -819,7 +819,8 @@ addEventListener("resize", () => {
 requestAnimationFrame(() => requestAnimationFrame(() => {
   if (closed) return;
   void document.body.offsetWidth;
-  setTimeout(() => { if (!closed) void document.body.offsetWidth; }, 350);
+  if (!lensDrag?.moved) placeLens();
+  setTimeout(() => { if (!closed) { void document.body.offsetWidth; if (!lensDrag?.moved) placeLens(); } }, 350);
 }));
 document.fonts?.ready.then(() => { placeLens(); if (S && booted) fitText(topLayer()); });
 // The lens can be held and slid to another tab; a tap still taps its button. Where the bar and its tabs are is
