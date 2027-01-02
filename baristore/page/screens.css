@@ -631,6 +631,7 @@ body.down #ovl { visibility: hidden; }
 .projcard { background: var(--card); border-radius: 18px; overflow: hidden; border: .5px solid var(--line); position: relative; }
 .projcard .swipe { background: var(--card); }
 .projcard .swipe > .li.tap { background: var(--card); min-height: 74px; padding: 11px 14px; }
+.projcard .swipe .rowacts .del { font-size: 15px; font-weight: 600; }
 .projcard .li.projrow { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 74px; padding: 11px 14px; text-align: start; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
 .projrow .projmeta { flex: 1; min-width: 0; }
 .projrow .projname { font-size: 16px; font-weight: 700; color: var(--text); }
@@ -647,11 +648,13 @@ body.down #ovl { visibility: hidden; }
   display: grid; place-items: center; }
 .projrow .projmv button:disabled { opacity: .35; }
 .projrow .projmv svg.i { width: 14px; height: 14px; }
-.projcard .projgrp-kids { border-top: .5px solid var(--line); padding: 4px 0; background: var(--bg); }
-.projcard .projgrp-kid { display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 14px 10px 72px; text-align: start;
-  position: relative; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
-.projcard .projgrp-kid + .projgrp-kid::before { content: ""; position: absolute; top: 0; left: 72px; right: 0; height: .5px; background: var(--line); }
-.projcard .projgrp-kid .grow { min-width: 0; }
+.projcard .projgrp-kids { border-top: .5px solid var(--line); padding: 0; background: var(--bg); }
+.projcard .projgrp-kids .swipe { --sep: 72px; background: var(--bg); }
+.projcard .projgrp-kids .swipe > .li.projgrp-kid { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 58px;
+  padding: 10px 14px 10px 72px; text-align: start; position: relative; background: var(--bg);
+  -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.projcard .projgrp-kids .swipe > .li.projgrp-kid.press { background: var(--chip); }
+.projcard .projgrp-kids .swipe > .li.projgrp-kid .grow { min-width: 0; }
 .projselectbar { position: fixed; left: 16px; right: 16px; bottom: calc(74px + var(--tab-bottom));
   z-index: 25; display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 20px;
   background: var(--hud); border: .5px solid var(--line); box-shadow: 0 12px 36px rgba(0,0,0,.22); }

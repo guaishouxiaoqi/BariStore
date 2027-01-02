@@ -1304,8 +1304,8 @@ finally:
                     proc.stdin.close()
                 proc.wait(timeout=10)
 
-    def test_long_press_delete_with_double_confirmation(self):
-        # Verify all 9 language catalogs contain the new confirmation keys with identical placeholders
+    def test_swipe_left_delete_with_double_confirmation(self):
+        # Verify all 9 language catalogs contain the confirmation keys with identical placeholders
         lang_dir = os.path.join(ROOT, "baristore", "lang")
         for fn in sorted(os.listdir(lang_dir)):
             if not fn.endswith(".json"):
@@ -1319,10 +1319,16 @@ finally:
             ):
                 self.assertIn(key, d, f"missing {key!r} in {fn}")
 
+        store_js = read_page("store.js")
+        self.assertNotIn("projHoldTimer", store_js)
+        self.assertNotIn("openProjHoldConfirm", store_js)
+        self.assertNotIn('addEventListener("contextmenu"', store_js)
+        self.assertIn('class="swipe projkid-swipe"', store_js)
+        self.assertIn('data-proj-id="grp:', store_js)
+
         screens_css = read_page("screens.css")
-        self.assertIn(".projcard .li.projrow", screens_css)
-        self.assertIn("-webkit-touch-callout: none;", screens_css)
-        self.assertIn("user-select: none;", screens_css)
+        self.assertIn(".projcard .projgrp-kids .swipe", screens_css)
+        self.assertIn(".projcard .swipe .rowacts .del", screens_css)
 
         chrome = shutil.which("chromium") or "/usr/bin/chromium"
         if not os.path.isfile(chrome):
@@ -1344,7 +1350,7 @@ a = app_mod.App(reading=True)
 for ipa in json.loads(os.environ["TEST_IPAS"]):
     r = projects.adopt(ipa["path"], filename=ipa["filename"], source="file")
     assert r.get("id"), f"failed to seed project {ipa}: {r}"
-key = "holddel012345678"
+key = "swipedel01234567"
 w = web.Web(a, 0, key, on_quit=lambda: None)
 w.start()
 port = w.server.server_address[1]
@@ -1355,7 +1361,7 @@ try:
 finally:
     w.stop()
 """
-        with tempfile.TemporaryDirectory(prefix="bs_hold_del_") as td:
+        with tempfile.TemporaryDirectory(prefix="bs_swipe_del_") as td:
             specs = [
                 ("Awe_1.1.8.ipa", "Awe", "com.example.awe", "1.1.8"),
                 ("Awe_1.1.2.ipa", "Awe", "com.example.awe", "1.1.2"),
@@ -1413,7 +1419,6 @@ finally:
                         page.goto(base + "/", wait_until="networkidle", timeout=15000)
                         page.wait_for_timeout(450)
 
-                        # Ensure Projects tab is active with seeded projects and group_same enabled
                         page.evaluate("""async () => {
                             await useLanguage("zh");
                             tab = "projects";
@@ -1422,89 +1427,111 @@ finally:
                         page.wait_for_timeout(200)
                         self.assertEqual(page.evaluate("() => S.projects.length"), 6)
 
-                        # Helper to simulate real touch/mouse hold (>= 520ms) and release
-                        def long_press(selector, move_dx=0):
+                        def swipe_drag(selector, dx=-110, dy=0):
                             box = page.locator(selector).first.bounding_box()
                             self.assertIsNotNone(box, f"selector not visible: {selector}")
-                            cx, cy = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
-                            page.mouse.move(cx, cy)
+                            sx = box["x"] + box["width"] * 0.72
+                            sy = box["y"] + box["height"] / 2
+                            page.mouse.move(sx, sy)
                             page.mouse.down()
-                            if move_dx:
-                                page.wait_for_timeout(120)
-                                page.mouse.move(cx + move_dx, cy, steps=4)
-                                page.wait_for_timeout(450)
-                                page.mouse.up()
-                            else:
-                                page.wait_for_timeout(560)
-                                page.mouse.up()
-                            page.wait_for_timeout(150)
+                            page.mouse.move(sx + dx, sy + dy, steps=8)
+                            page.mouse.up()
+                            page.wait_for_timeout(380)
 
-                        # Check CSS user-select / touch-callout protection
-                        css_guard = page.evaluate("""() => {
-                            const row = document.querySelector('.projlist .projrow');
-                            const cs = getComputedStyle(row);
-                            return { userSelect: cs.userSelect };
-                        }""")
-                        self.assertEqual(css_guard["userSelect"], "none")
+                        def swipe_touch(selector, dx=-110, dy=0):
+                            return page.evaluate("""({sel, dx, dy}) => {
+                                const el = document.querySelector(sel);
+                                if (!el) return false;
+                                const r = el.getBoundingClientRect();
+                                const sx = r.left + r.width * 0.72, sy = r.top + r.height / 2;
+                                const mk = (x, y) => new Touch({ identifier: 1, target: el, clientX: x, clientY: y, pageX: x, pageY: y });
+                                el.dispatchEvent(new TouchEvent('touchstart', { bubbles: true, cancelable: true, touches: [mk(sx, sy)], changedTouches: [mk(sx, sy)] }));
+                                for (let i = 1; i <= 6; i++) {
+                                    const nx = sx + dx * i / 6, ny = sy + dy * i / 6;
+                                    el.dispatchEvent(new TouchEvent('touchmove', { bubbles: true, cancelable: true, touches: [mk(nx, ny)], changedTouches: [mk(nx, ny)] }));
+                                }
+                                el.dispatchEvent(new TouchEvent('touchend', { bubbles: true, cancelable: true, touches: [], changedTouches: [mk(sx + dx, sy + dy)] }));
+                                return true;
+                            }""", {"sel": selector, "dx": dx, "dy": dy})
 
-                        # 1) Drag > 10px cancels long-press (no alert, no crash)
-                        long_press('.projlist .projrow[data-name="jinsb"]', move_dx=22)
+                        # 1) Long-press (600ms) and contextmenu must NO LONGER trigger delete confirmation
+                        jbox = page.locator('.projlist .projrow[data-name="jinsb"]').bounding_box()
+                        page.mouse.move(jbox["x"] + jbox["width"] / 2, jbox["y"] + jbox["height"] / 2)
+                        page.mouse.down()
+                        page.wait_for_timeout(600)
                         self.assertIsNone(page.evaluate("() => document.querySelector('#ovl .alert')"))
-                        self.assertEqual(page.evaluate("() => cur().kind"), "home")
+                        page.mouse.up()
+                        page.wait_for_timeout(120)
+                        if page.evaluate("() => cur().kind") != "home":
+                            page.evaluate("() => goBack()")
+                            page.wait_for_function("() => !slide?.anims && !touch?.mode", timeout=3000)
+                            page.wait_for_timeout(100)
+                        page.locator('.projlist .projrow[data-group-name="Coda"]').dispatch_event("contextmenu")
+                        page.wait_for_timeout(150)
+                        self.assertIsNone(page.evaluate("() => document.querySelector('#ovl .alert')"))
 
-                        # 2) Multi-select mode disables long-press delete
+                        # 2) Vertical scroll gesture and rightward swipe must NOT open swipe delete
+                        swipe_drag('.projlist .projrow[data-name="jinsb"]', dx=-12, dy=-80)
+                        self.assertEqual(page.locator('.projlist .swipe.open').count(), 0)
+                        swipe_drag('.projlist .projrow[data-name="jinsb"]', dx=100, dy=0)
+                        self.assertEqual(page.locator('.projlist .swipe.open').count(), 0)
+
+                        # 3) Multi-select and reorder modes disable swipe delete
                         page.evaluate("() => { projMenuPick('select'); }")
                         page.wait_for_timeout(100)
-                        long_press('.projlist .projrow')
-                        self.assertIsNone(page.evaluate("() => document.querySelector('#ovl .alert')"))
+                        self.assertEqual(page.locator('.projlist .swipe').count(), 0)
                         page.evaluate("() => { exitProjSelect(); }")
                         page.wait_for_timeout(100)
-
-                        # 3) Reorder mode disables long-press delete
                         page.evaluate("() => { projMenuPick('reorder'); }")
                         page.wait_for_timeout(100)
-                        long_press('.projlist .projcard')
-                        self.assertIsNone(page.evaluate("() => document.querySelector('#ovl .alert')"))
+                        self.assertEqual(page.locator('.projlist .swipe').count(), 0)
                         page.evaluate("() => { exitProjReorder(false); }")
                         page.wait_for_timeout(100)
 
-                        # 4) Expand Awe group and verify single child version long-press delete
-                        page.locator('.projlist .projrow[data-group-name="Awe"]').click()
-                        page.wait_for_timeout(150)
-                        self.assertEqual(page.locator('.projlist .projgrp-kid[data-name="Awe"]').count(), 2)
-
-                        long_press('.projlist .projgrp-kid[data-name="Awe"][data-version="1.1.2"]')
-                        kid_alert = page.evaluate("""() => {
-                            const a = document.querySelector('#ovl .alert');
-                            return a ? {
-                                title: a.querySelector('h3')?.textContent?.trim() || '',
-                                msg: a.querySelector('p')?.textContent?.trim() || '',
-                                curKind: cur().kind,
-                            } : null;
+                        # 4) Single ordinary row (jinsb): left-swipe via pointer reveals red 删除 aligned with row height
+                        swipe_drag('.projlist .projrow[data-name="jinsb"]', dx=-120)
+                        self.assertEqual(page.locator('.projlist .swipe.open').count(), 1)
+                        geom_single = page.evaluate("""() => {
+                            const w = document.querySelector('.projlist .swipe.open');
+                            const r = w.getBoundingClientRect();
+                            const del = w.querySelector('.rowacts .del');
+                            const dr = del.getBoundingClientRect();
+                            return { wrapH: Math.round(r.height), delH: Math.round(dr.height), delText: del.textContent.trim(), delW: Math.round(dr.width) };
                         }""")
-                        self.assertIsNotNone(kid_alert)
-                        self.assertEqual(kid_alert["title"], "删除项目？")
-                        self.assertIn("Awe", kid_alert["msg"])
-                        self.assertIn("1.1.2", kid_alert["msg"])
-                        self.assertNotIn("<bdi", kid_alert["msg"])
-                        self.assertIn("不可撤销", kid_alert["msg"])
-                        self.assertEqual(kid_alert["curKind"], "home")
-                        page.screenshot(path="/tmp/bs_1655_hold_single_dark.png")
+                        self.assertEqual(geom_single["delText"], "删除")
+                        self.assertGreaterEqual(geom_single["delW"], 80)
+                        self.assertLessEqual(abs(geom_single["wrapH"] - geom_single["delH"]), 2)
+                        page.screenshot(path="/tmp/bs_1656_swipe_single_dark.png")
 
-                        # Cancel keeps both Awe versions
-                        page.locator('#ovl .alert button', has_text="取消").click()
-                        page.wait_for_timeout(120)
-                        self.assertEqual(page.evaluate("() => S.projects.filter(x => x.name === 'Awe').length"), 2)
+                        # Tap open row body -> closes ONLY, does NOT navigate to detail page
+                        jbox_open = page.locator('.projlist .projrow[data-name="jinsb"]').bounding_box()
+                        page.mouse.click(jbox_open["x"] + 60, jbox_open["y"] + jbox_open["height"] / 2)
+                        page.wait_for_timeout(200)
+                        self.assertEqual(page.locator('.projlist .swipe.open').count(), 0)
+                        self.assertEqual(page.evaluate("() => cur().kind"), "home")
 
-                        # Confirm deletes ONLY Awe 1.1.2, leaving 1.1.8
-                        long_press('.projlist .projgrp-kid[data-name="Awe"][data-version="1.1.2"]')
-                        page.locator('#ovl .alert button.bad').click()
-                        page.wait_for_timeout(350)
-                        awe_left = page.evaluate("() => S.projects.filter(x => x.name === 'Awe').map(x => x.version)")
-                        self.assertEqual(awe_left, ["1.1.8"])
+                        # Open jinsb again, then tap Coda group row -> closes jinsb without expanding Coda
+                        swipe_drag('.projlist .projrow[data-name="jinsb"]', dx=-120)
+                        self.assertEqual(page.locator('.projlist .swipe.open').count(), 1)
+                        page.locator('.projlist .projrow[data-group-name="Coda"]').click()
+                        page.wait_for_timeout(180)
+                        self.assertEqual(page.locator('.projlist .swipe.open').count(), 0)
+                        self.assertEqual(page.locator('.projlist .projrow[data-group-name="Coda"]').get_attribute("aria-expanded"), "false")
 
-                        # 5) Single ordinary project row (jinsb) long-press: cancel then confirm
-                        long_press('.projlist .projrow[data-name="jinsb"]')
+                        # Open jinsb via touch swipe, then scroll -> closes automatically
+                        self.assertTrue(swipe_touch('.projlist .projrow[data-name="jinsb"]', dx=-120))
+                        page.wait_for_timeout(250)
+                        self.assertEqual(page.locator('.projlist .swipe.open').count(), 1)
+                        page.evaluate("""() => {
+                            document.dispatchEvent(new Event('scroll', { bubbles: true }));
+                        }""")
+                        page.wait_for_timeout(150)
+                        self.assertEqual(page.locator('.projlist .swipe.open').count(), 0)
+
+                        # Swipe jinsb -> click red 删除 -> verify double confirm -> cancel -> swipe -> confirm delete
+                        swipe_drag('.projlist .projrow[data-name="jinsb"]', dx=-120)
+                        page.locator('.projlist .swipe.open .rowacts .del').click()
+                        page.wait_for_timeout(180)
                         solo_alert = page.evaluate("""() => ({
                             title: document.querySelector('#ovl .alert h3')?.textContent?.trim() || '',
                             msg: document.querySelector('#ovl .alert p')?.textContent?.trim() || '',
@@ -1519,16 +1546,81 @@ finally:
                         page.wait_for_timeout(120)
                         self.assertEqual(page.evaluate("() => S.projects.filter(x => x.name === 'jinsb').length"), 1)
 
-                        long_press('.projlist .projrow[data-name="jinsb"]')
+                        swipe_drag('.projlist .projrow[data-name="jinsb"]', dx=-120)
+                        page.locator('.projlist .swipe.open .rowacts .del').click()
+                        page.wait_for_timeout(180)
                         page.locator('#ovl .alert button.bad').click()
                         page.wait_for_timeout(350)
                         self.assertEqual(page.evaluate("() => S.projects.filter(x => x.name === 'jinsb').length"), 0)
 
-                        # 6) Multi-version group header (Coda, 3 versions) long-press (collapsed):
-                        #    does NOT expand group, clearly mentions 3 versions, cancel keeps all 3, confirm deletes all 3
-                        coda_expanded_before = page.locator('.projlist .projrow[data-group-name="Coda"]').get_attribute("aria-expanded")
-                        self.assertEqual(coda_expanded_before, "false")
-                        long_press('.projlist .projrow[data-group-name="Coda"]')
+                        # 5) Expand Awe group and verify single child version left-swipe delete
+                        page.locator('.projlist .projrow[data-group-name="Awe"]').click()
+                        page.wait_for_timeout(180)
+                        self.assertEqual(page.locator('.projlist .projgrp-kid[data-name="Awe"]').count(), 2)
+
+                        swipe_drag('.projlist .projgrp-kid[data-name="Awe"][data-version="1.1.2"]', dx=-120)
+                        self.assertEqual(page.locator('.projlist .swipe.open').count(), 1)
+                        # Mutex check: swiping Coda group closes Awe child row
+                        swipe_drag('.projlist .projrow[data-group-name="Coda"]', dx=-120)
+                        self.assertEqual(page.locator('.projlist .swipe.open').count(), 1)
+                        self.assertEqual(page.locator('.projlist .swipe.open').get_attribute("data-proj-id"), "grp:com.example.coda")
+
+                        # Back to Awe child 1.1.2 for screenshot & delete confirmation
+                        swipe_drag('.projlist .projgrp-kid[data-name="Awe"][data-version="1.1.2"]', dx=-120)
+                        geom_kid = page.evaluate("""() => {
+                            const w = document.querySelector('.projlist .swipe.open');
+                            const r = w.getBoundingClientRect();
+                            const dr = w.querySelector('.rowacts .del').getBoundingClientRect();
+                            return { wrapH: Math.round(r.height), delH: Math.round(dr.height), bg: getComputedStyle(w.querySelector('.li')).backgroundColor };
+                        }""")
+                        self.assertLessEqual(abs(geom_kid["wrapH"] - geom_kid["delH"]), 2)
+                        page.screenshot(path="/tmp/bs_1656_swipe_kid_dark.png")
+
+                        page.locator('.projlist .swipe.open .rowacts .del').click()
+                        page.wait_for_timeout(180)
+                        kid_alert = page.evaluate("""() => ({
+                            title: document.querySelector('#ovl .alert h3')?.textContent?.trim() || '',
+                            msg: document.querySelector('#ovl .alert p')?.textContent?.trim() || '',
+                        })""")
+                        self.assertEqual(kid_alert["title"], "删除项目？")
+                        self.assertIn("Awe", kid_alert["msg"])
+                        self.assertIn("1.1.2", kid_alert["msg"])
+                        self.assertNotIn("<bdi", kid_alert["msg"])
+                        self.assertIn("不可撤销", kid_alert["msg"])
+                        page.locator('#ovl .alert button', has_text="取消").click()
+                        page.wait_for_timeout(120)
+                        self.assertEqual(page.evaluate("() => S.projects.filter(x => x.name === 'Awe').length"), 2)
+
+                        swipe_drag('.projlist .projgrp-kid[data-name="Awe"][data-version="1.1.2"]', dx=-120)
+                        page.locator('.projlist .swipe.open .rowacts .del').click()
+                        page.wait_for_timeout(180)
+                        page.locator('#ovl .alert button.bad').click()
+                        page.wait_for_timeout(350)
+                        self.assertEqual(page.evaluate("() => S.projects.filter(x => x.name === 'Awe').map(x => x.version)"), ["1.1.8"])
+
+                        # 6) Multi-version group header (Coda, 3 versions): collapsed left-swipe, dark & light screenshots,
+                        #    confirm deletes entire group and cleans expanded state
+                        self.assertEqual(page.locator('.projlist .projrow[data-group-name="Coda"]').get_attribute("aria-expanded"), "false")
+                        swipe_drag('.projlist .projrow[data-group-name="Coda"]', dx=-120)
+                        self.assertEqual(page.locator('.projlist .swipe.open').count(), 1)
+                        page.screenshot(path="/tmp/bs_1656_swipe_group_dark.png")
+
+                        # OLED theme check
+                        page.evaluate("""() => { S.settings.theme = "dark"; S.settings.oled = true; applyTheme(); }""")
+                        page.wait_for_timeout(120)
+                        oled_bg = page.evaluate("""() => getComputedStyle(document.documentElement).backgroundColor""")
+                        self.assertEqual(oled_bg, "rgb(0, 0, 0)")
+
+                        # Light mode screenshot of swiped group header
+                        page.evaluate("""() => { S.settings.theme = "light"; S.settings.oled = false; applyTheme(); }""")
+                        page.wait_for_timeout(150)
+                        page.screenshot(path="/tmp/bs_1656_swipe_group_light.png")
+
+                        # Switch back to dark for group confirmation dialog screenshot
+                        page.evaluate("""() => { S.settings.theme = "dark"; S.settings.oled = false; applyTheme(); }""")
+                        page.wait_for_timeout(120)
+                        page.locator('.projlist .swipe.open .rowacts .del').click()
+                        page.wait_for_timeout(180)
                         grp_alert = page.evaluate("""() => ({
                             title: document.querySelector('#ovl .alert h3')?.textContent?.trim() || '',
                             msg: document.querySelector('#ovl .alert p')?.textContent?.trim() || '',
@@ -1539,29 +1631,25 @@ finally:
                         self.assertIn("3", grp_alert["msg"])
                         self.assertIn("不可撤销", grp_alert["msg"])
                         self.assertEqual(grp_alert["expanded"], "false")
-                        page.screenshot(path="/tmp/bs_1655_hold_group_dark.png")
-
-                        # Light mode screenshot of the same group confirmation alert
-                        page.evaluate("""() => {
-                            S.settings.theme = "light";
-                            applyTheme();
-                        }""")
-                        page.wait_for_timeout(150)
-                        page.screenshot(path="/tmp/bs_1655_hold_group_light.png")
+                        page.screenshot(path="/tmp/bs_1656_confirm_group_dark.png")
 
                         # Cancel keeps all 3 Coda versions
                         page.locator('#ovl .alert button', has_text="取消").click()
                         page.wait_for_timeout(120)
                         self.assertEqual(page.evaluate("() => S.projects.filter(x => x.name === 'Coda').length"), 3)
 
-                        # Confirm via contextmenu also works and deletes entire Coda group
-                        page.locator('.projlist .projrow[data-group-name="Coda"]').dispatch_event("contextmenu")
+                        # Expand Coda group and swipe its header open while expanded, then confirm delete all 3
+                        page.locator('.projlist .projrow[data-group-name="Coda"]').click()
                         page.wait_for_timeout(150)
-                        self.assertIn("3 个版本", page.locator('#ovl .alert h3').text_content())
+                        self.assertEqual(page.locator('.projlist .projrow[data-group-name="Coda"]').get_attribute("aria-expanded"), "true")
+                        swipe_drag('.projlist .projrow[data-group-name="Coda"]', dx=-120)
+                        page.locator('.projlist .swipe.open .rowacts .del').click()
+                        page.wait_for_timeout(180)
                         page.locator('#ovl .alert button.bad').click()
                         page.wait_for_timeout(400)
                         remaining = page.evaluate("() => S.projects.map(x => `${x.name}:${x.version}`)")
                         self.assertEqual(remaining, ["Awe:1.1.8"])
+                        self.assertFalse(page.evaluate("() => !!(cur().expanded && cur().expanded['com.example.coda'])"))
 
                         self.assertEqual(page_errors, [], f"page errors: {page_errors}")
                         self.assertEqual(console_errors, [], f"console errors: {console_errors}")

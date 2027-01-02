@@ -370,31 +370,53 @@ document.addEventListener("pointercancel", sortEnd);
  *  swiped most of the way, it asks to remove the source at once (owner, 1.4.0-alpha.4). A tap elsewhere, or on the
  *  open row, closes it. Swiped toward the back it is the page's swipe (back), as from the screen's edge. */
 let openSwipe = null, rowSwipe = null;
+let swipeDismissAt = 0;
 function closeSwipe() {
   openSwipe = null;
   document.querySelectorAll(".swipe.open").forEach((w) => w.classList.remove("open"));
 }
-document.addEventListener("touchstart", (e) => {
-  const row = e.target.closest?.(".swipe > .li");
-  if (openSwipe && !e.target.closest?.(".swipe.open")) closeSwipe();
-  const x = e.touches[0]?.clientX ?? 0;
-  rowSwipe = row && e.touches.length === 1 && !sorting && (sign() > 0 ? x : innerWidth - x) >= EDGE
-    ? { row, x0: x, y0: e.touches[0].clientY, x: 0, on: false, open: row.parentNode.classList.contains("open") } : null;
-}, { passive: true });
-document.addEventListener("touchmove", (e) => {
+function closeSwipeIfIdle() {
+  if (openSwipe && !rowSwipe?.on) closeSwipe();
+}
+function canStartRowSwipe(target, clientX) {
+  if (sorting) return null;
+  const p = typeof cur === "function" ? cur() : null;
+  if (p?.selecting || p?.reordering) return null;
+  if (target?.closest?.(".grip, .rowacts")) return null;
+  const row = target?.closest?.(".swipe > .li");
+  if (!row) return null;
+  if ((sign() > 0 ? clientX : innerWidth - clientX) < EDGE) return null;
+  return row;
+}
+function beginRowSwipe(target, clientX, clientY, isPtr, pointerId = null) {
+  const openEl = openSwipe ? document.querySelector(".swipe.open") : null;
+  if (openEl && !target?.closest?.(".swipe.open")) {
+    closeSwipe();
+    if (target?.closest?.(".swipe > .li")) swipeDismissAt = Date.now();
+  }
+  const row = canStartRowSwipe(target, clientX);
+  rowSwipe = row
+    ? { row, x0: clientX, y0: clientY, x: 0, on: false, open: row.parentNode.classList.contains("open"), ptr: isPtr, pid: pointerId }
+    : null;
+}
+function moveRowSwipe(e, clientX, clientY) {
   const d = rowSwipe;
-  if (!d || e.touches.length !== 1) return;
-  if (sorting) { rowSwipe = null; return; }       // its handle took it up or down
-  const dx = (e.touches[0].clientX - d.x0) * sign(), dy = e.touches[0].clientY - d.y0;
+  if (!d) return;
+  const p = typeof cur === "function" ? cur() : null;
+  if (sorting || p?.selecting || p?.reordering) { rowSwipe = null; return; }
+  const dx = (clientX - d.x0) * sign(), dy = clientY - d.y0;
   if (!d.on) {
     if (Math.abs(dy) > 8 && Math.abs(dy) > Math.abs(dx)) { rowSwipe = null; return; }
-    if (Math.abs(dx) < 8) return;
-    if (dx > 0 && !d.open) { rowSwipe = null; return; }
+    if (Math.abs(dx) < 8 || Math.abs(dx) < Math.abs(dy) * 1.15) return;
+    if (dx > 0 && !d.open) {
+      if (dx >= 12) { d.row.dataset.swiped = Date.now(); rowSwipe = null; }
+      return;
+    }
     // From where it turned into a swipe: the row does not jump by the slop. Its sizes are read once: a read at
     // every move made the page lay itself out again.
     const wrap = d.row.parentNode;
     d.on = true;
-    d.x0 = e.touches[0].clientX;
+    d.x0 = clientX;
     d.w = d.row.offsetWidth;
     d.aw = parseFloat(wrap.style.getPropertyValue("--aw")) || 88;
     d.base = d.open ? -d.aw : 0;
@@ -403,11 +425,27 @@ document.addEventListener("touchmove", (e) => {
     wrap.classList.remove("settle");
     wrap.classList.add("drag");
   }
-  e.preventDefault();
-  const x = Math.min(0, d.base + (e.touches[0].clientX - d.x0) * sign()), full = -x > d.w * 0.6;
+  if (e.cancelable) e.preventDefault();
+  const x = Math.min(0, d.base + (clientX - d.x0) * sign()), full = -x > d.w * 0.6;
   if (full !== d.full) { d.full = full; d.row.parentNode.classList.toggle("full", full); if (full) haptic(); }
   d.x = x;
   d.row.style.translate = `${sign() * x}px 0`;
+}
+document.addEventListener("touchstart", (e) => {
+  if (e.touches.length !== 1) { rowSwipe = null; return; }
+  beginRowSwipe(e.target, e.touches[0].clientX, e.touches[0].clientY, false);
+}, { passive: true });
+document.addEventListener("touchmove", (e) => {
+  if (!rowSwipe || rowSwipe.ptr || e.touches.length !== 1) return;
+  moveRowSwipe(e, e.touches[0].clientX, e.touches[0].clientY);
+}, { passive: false });
+document.addEventListener("pointerdown", (e) => {
+  if (e.pointerType === "touch" || (e.button && e.button !== 0)) return;
+  beginRowSwipe(e.target, e.clientX, e.clientY, true, e.pointerId);
+}, { passive: true });
+document.addEventListener("pointermove", (e) => {
+  if (!rowSwipe?.ptr || e.pointerId !== rowSwipe.pid) return;
+  moveRowSwipe(e, e.clientX, e.clientY);
 }, { passive: false });
 const endRowSwipe = () => {
   const d = rowSwipe;
@@ -419,16 +457,31 @@ const endRowSwipe = () => {
   wrap.settled = setTimeout(() => wrap.classList.remove("settle"), 350);
   d.row.style.translate = "";
   d.row.dataset.swiped = Date.now();
+  swipeDismissAt = 0;
   if (d.full) { openSwipe = wrap.dataset.url || wrap.dataset.projId; wrap.classList.add("open"); wrap.querySelector(".rowacts .del").click(); }
   else if (-d.x > 44) { openSwipe = wrap.dataset.url || wrap.dataset.projId; wrap.classList.add("open"); }
   else if (wrap.classList.contains("open")) closeSwipe();
   if (heldRender) render();
 };
-document.addEventListener("touchend", endRowSwipe);
-document.addEventListener("touchcancel", endRowSwipe);
+document.addEventListener("touchend", () => { if (rowSwipe && !rowSwipe.ptr) endRowSwipe(); });
+document.addEventListener("touchcancel", () => { if (rowSwipe && !rowSwipe.ptr) endRowSwipe(); });
+document.addEventListener("pointerup", (e) => { if (rowSwipe?.ptr && e.pointerId === rowSwipe.pid) endRowSwipe(); });
+document.addEventListener("pointercancel", (e) => { if (rowSwipe?.ptr && e.pointerId === rowSwipe.pid) endRowSwipe(); });
+document.addEventListener("scroll", () => { if (openSwipe && !rowSwipe?.on) closeSwipe(); }, { capture: true, passive: true });
 document.addEventListener("click", (e) => {
   const row = e.target.closest?.(".swipe > .li");
-  if (row && (row.parentNode.classList.contains("open") || Date.now() - (+row.dataset.swiped || 0) < 500)) {
+  if (!row) return;
+  // Intercept the synthetic trailing click right after finishing a swipe without snapping the row shut.
+  if (Date.now() - (+row.dataset.swiped || 0) < 500) {
+    e.stopPropagation(); e.preventDefault();
+    return;
+  }
+  if (Date.now() - swipeDismissAt < 500) {
+    swipeDismissAt = 0;
+    e.stopPropagation(); e.preventDefault();
+    return;
+  }
+  if (row.parentNode.classList.contains("open")) {
     e.stopPropagation(); e.preventDefault(); closeSwipe();
   }
 }, true);

@@ -85,7 +85,10 @@ function draw(p, i = stack().length - 1) {
     const html = view ? view(p) : "";
     const pc = el.querySelector(".pc"), bar = el.querySelector(".pbar");
     const contentChanged = drawn.get(pc) !== html, barChanged = drawn.get(bar) !== barHtml;
-    if (contentChanged) morph(pc, html);
+    if (contentChanged) {
+      if (typeof closeSwipeIfIdle === "function") closeSwipeIfIdle();
+      morph(pc, html);
+    }
     if (barChanged) morph(bar, barHtml);
     if (el.hidden) el.needsFit = true;
     else {
@@ -880,6 +883,7 @@ $("#tabs").addEventListener("pointercancel", endLensDrag);
 function switchTab(next, slid) {
   if (!slid && Date.now() - dragEndedAt < 300) return;   // the click a slide leaves behind
   if (next === tab) { popToHome(); return; }
+  if (typeof closeSwipe === "function") closeSwipe();
   finishSlide();
   letFocusGo();
   for (const k of TABS) stacks[k].length = 1;
